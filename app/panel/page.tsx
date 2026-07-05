@@ -81,7 +81,7 @@ export default function Panel() {
             }
             
             if (!initialLoadRef.current) {
-                const newOrders = allOrders.filter(o => !prevOrdersRef.current.has(o.id));
+                const newOrders = allOrders.filter(o => !prevOrdersRef.current.has(o.id) && !o.isManual && o.source !== 'admin');
                 
                 if (newOrders.length > 0) {
                     // Sesi çal

@@ -1600,7 +1600,6 @@ export default function Panel() {
                                 onClick={() => {
                                     if(adminCart.length > 0) {
                                         handleAction('add_to_table', { tableId: addingToTable, items: adminCart });
-                                        printToLocalServer(addingToTable, adminCart, 'MANUEL');
                                         setAddingToTable(null);
                                         setAdminCart([]);
                                         setAdminSearchQuery('');

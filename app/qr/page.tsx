@@ -150,8 +150,19 @@ export default function QRMenu() {
     const isVariantOf = (variantName: string, baseName: string) => {
         if (variantName === baseName) return true;
         if (!variantName.startsWith(baseName)) return false;
-        const suffix = variantName.substring(baseName.length);
-        return suffix.startsWith(' (') || suffix.startsWith(' Dürüm');
+        
+        let suffix = variantName.substring(baseName.length);
+        
+        // Sistemin otomatik eklediği (ürün seçeneklerinden gelen) suffix'ler
+        const knownPieces = [' (1.5 Porsiyon)', ' Dürüm', ' (Acılı)', ' (Acısız)'];
+        
+        for (const piece of knownPieces) {
+            suffix = suffix.replace(piece, '');
+        }
+        
+        // Eğer geriye hiçbir şey kalmadıysa, bu geçerli bir varyanttır.
+        // Eğer ' (Yarım)' gibi sistem dışı bir kelime kaldıysa varyant değildir, farklı üründür.
+        return suffix === '';
     };
 
     const addToCart = (item: any) => {
@@ -383,11 +394,13 @@ export default function QRMenu() {
                     <ul className="flex items-center px-2 py-2 max-w-3xl mx-auto w-max sm:w-full space-x-1">
                         {Object.keys(menuData).map((key) => {
                             const config = categoryConfig[key];
-                            if (!config) return null;
+                            const category = menuData[key];
+                            if (!config || !category) return null;
+                            
                             return (
                                 <li key={key}>
                                     <a href={`#${config.id}`} className="px-4 py-2 block text-sm font-bold text-white/80 hover:text-white hover:bg-white/10 rounded-full transition-colors whitespace-nowrap">
-                                        {menuData[key].title}
+                                        {category.title}
                                     </a>
                                 </li>
                             );
@@ -463,88 +476,102 @@ export default function QRMenu() {
                                     <div 
                                         key={index} 
                                         onDoubleClick={() => { if (tableId && !isReadOnly && item.price) handleAddToCartOrShowOptions(item); }}
-                                        className="menu-item p-3 sm:p-4 flex justify-between items-center gap-4 hover:bg-gray-50 transition-colors rounded-xl border-b border-dashed border-gray-200 last:border-b-0 cursor-pointer select-none"
+                                        className="menu-item p-3 sm:p-4 hover:bg-gray-50 transition-colors rounded-xl border-b border-dashed border-gray-200 last:border-b-0 cursor-pointer select-none relative overflow-hidden flex flex-col gap-2"
                                     >
-                                        <div className="flex-1">
-                                            <h3 className="font-bold text-gray-900 text-lg">{item.name}</h3>
-                                            {item.desc && <p className="text-sm text-gray-500 leading-tight mt-0.5">{item.desc}</p>}
-                                        </div>
-                                        {item.price && (
-                                            <div className="flex flex-col items-end gap-2">
-                                                <div className="font-black text-brand-red text-lg whitespace-nowrap">{item.price} TL</div>
-                                                {tableId && !isReadOnly && (() => {
-                                                    const showOneHalf = item.allowOneHalf === true;
-                                                    const itemOneHalf = { ...item, name: item.name + ' (1.5 Porsiyon)', price: (parseFloat(item.price) * 1.5).toString() };
-                                                    
-                                                    const cartItems = cart.filter(c => isVariantOf(c.name, item.name) && !c.name.includes('(1.5 Porsiyon)'));
-                                                    const totalQty = cartItems.reduce((acc, c) => acc + c.qty, 0);
-                                                    const cartItem = totalQty > 0 ? { qty: totalQty } : null;
-
-                                                    const cartItemsOneHalf = showOneHalf ? cart.filter(c => isVariantOf(c.name, itemOneHalf.name)) : [];
-                                                    const totalQtyOneHalf = cartItemsOneHalf.reduce((acc, c) => acc + c.qty, 0);
-                                                    const cartItemOneHalf = totalQtyOneHalf > 0 ? { qty: totalQtyOneHalf } : null;
-                                                    
-                                                    return (
-                                                        <div className="flex items-center justify-end gap-2">
-                                                            {/* Normal Porsiyon */}
-                                                            {cartItem ? (
-                                                                <div className="flex items-center gap-1 sm:gap-2 bg-gray-100 rounded-lg p-1 shadow-inner">
-                                                                    <button 
-                                                                        onClick={() => removeFromCart(item)}
-                                                                        className="w-7 h-7 sm:w-8 sm:h-8 bg-white text-brand-red rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
-                                                                    >
-                                                                        <i className="fa-solid fa-minus text-xs sm:text-base"></i>
-                                                                    </button>
-                                                                    <span className="font-black text-gray-800 min-w-[1rem] sm:min-w-[1.5rem] text-center text-sm sm:text-base">{cartItem.qty}</span>
-                                                                    <button 
-                                                                        onClick={() => handleAddToCartOrShowOptions(item)}
-                                                                        className="w-7 h-7 sm:w-8 sm:h-8 bg-brand-red text-white rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
-                                                                    >
-                                                                        <i className="fa-solid fa-plus text-xs sm:text-base"></i>
-                                                                    </button>
-                                                                </div>
-                                                            ) : (
-                                                                <button 
-                                                                    onClick={() => handleAddToCartOrShowOptions(item)}
-                                                                    className="bg-brand-red text-white text-sm font-bold px-3 sm:px-4 py-2 rounded-lg shadow-sm active:scale-95 transition-transform flex items-center gap-1 sm:gap-2 whitespace-nowrap"
-                                                                >
-                                                                    <i className="fa-solid fa-plus"></i> Ekle
-                                                                    {item.options && item.options.length > 0 && <i className="fa-solid fa-chevron-down text-xs opacity-75"></i>}
-                                                                </button>
-                                                            )}
-                                                            
-                                                            {/* 1.5 Porsiyon */}
-                                                            {showOneHalf && (
-                                                                cartItemOneHalf ? (
-                                                                    <div className="flex items-center gap-1 sm:gap-2 bg-orange-100 rounded-lg p-1 shadow-inner">
-                                                                        <button 
-                                                                            onClick={() => removeFromCart(itemOneHalf)}
-                                                                            className="w-7 h-7 sm:w-8 sm:h-8 bg-white text-orange-600 rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
-                                                                        >
-                                                                            <i className="fa-solid fa-minus text-xs sm:text-base"></i>
-                                                                        </button>
-                                                                        <span className="font-black text-orange-800 min-w-[1rem] sm:min-w-[1.5rem] text-center text-sm sm:text-base" title="1.5 Porsiyon"><span className="text-[10px] text-orange-600 mr-0.5">1.5</span>{cartItemOneHalf.qty}</span>
-                                                                        <button 
-                                                                            onClick={() => handleAddToCartOrShowOptions(itemOneHalf)}
-                                                                            className="w-7 h-7 sm:w-8 sm:h-8 bg-orange-500 text-white rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
-                                                                        >
-                                                                            <i className="fa-solid fa-plus text-xs sm:text-base"></i>
-                                                                        </button>
-                                                                    </div>
-                                                                ) : (
-                                                                    <button 
-                                                                        onClick={() => handleAddToCartOrShowOptions(itemOneHalf)}
-                                                                        className="bg-orange-500 text-white text-sm font-bold px-3 py-2 rounded-lg shadow-sm active:scale-95 transition-transform whitespace-nowrap flex items-center justify-center"
-                                                                    >
-                                                                        1.5
-                                                                    </button>
-                                                                )
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })()}
+                                        {item.image && (
+                                            <div className="absolute right-0 top-0 bottom-0 w-3/4 sm:w-1/2 z-0 pointer-events-none" style={{ WebkitMaskImage: 'linear-gradient(to right, transparent, black 70%)', maskImage: 'linear-gradient(to right, transparent, black 70%)' }}>
+                                                <img src={item.image} alt={item.name} className="w-full h-full object-cover opacity-30 mix-blend-multiply" loading="lazy" />
                                             </div>
                                         )}
+                                        <div className="flex-1 min-w-0 z-10 relative">
+                                            <h3 className="font-bold text-gray-900 text-lg leading-tight truncate" style={{ textShadow: '0 1px 2px rgba(255,255,255,0.9)' }}>{item.name}</h3>
+                                            {item.desc && <p className="text-sm text-gray-700 font-medium leading-tight mt-1 line-clamp-2" style={{ textShadow: '0 1px 2px rgba(255,255,255,0.9)' }}>{item.desc}</p>}
+                                        </div>
+                                        
+                                        {item.price && (
+                                            <div 
+                                                className="flex justify-between items-end mt-1 gap-2 z-10 relative"
+                                                onClick={(e) => e.stopPropagation()}
+                                                onDoubleClick={(e) => e.stopPropagation()}
+                                            >
+                                                <div className="font-black text-brand-red text-lg whitespace-nowrap bg-white/60 backdrop-blur-sm px-2 py-0.5 rounded-lg border border-white/40 shadow-sm">{item.price} TL</div>
+                                                        
+                                                        {tableId && !isReadOnly && (() => {
+                                                            const showOneHalf = item.allowOneHalf === true;
+                                                            const itemOneHalf = { ...item, name: item.name + ' (1.5 Porsiyon)', price: (parseFloat(item.price) * 1.5).toString() };
+                                                            
+                                                            const cartItems = cart.filter(c => isVariantOf(c.name, item.name) && !c.name.includes('(1.5 Porsiyon)'));
+                                                            const totalQty = cartItems.reduce((acc, c) => acc + c.qty, 0);
+                                                            const cartItem = totalQty > 0 ? { qty: totalQty } : null;
+
+                                                            const cartItemsOneHalf = showOneHalf ? cart.filter(c => isVariantOf(c.name, itemOneHalf.name)) : [];
+                                                            const totalQtyOneHalf = cartItemsOneHalf.reduce((acc, c) => acc + c.qty, 0);
+                                                            const cartItemOneHalf = totalQtyOneHalf > 0 ? { qty: totalQtyOneHalf } : null;
+                                                            
+                                                            return (
+                                                                <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+                                                                    {/* Normal Porsiyon */}
+                                                                    {cartItem ? (
+                                                                        <div className="flex items-center gap-1 sm:gap-1.5 bg-gray-100 rounded-lg p-1 shadow-inner">
+                                                                            <button 
+                                                                                onClick={() => removeFromCart(item)}
+                                                                                className="w-7 h-7 sm:w-8 sm:h-8 bg-white text-brand-red rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
+                                                                            >
+                                                                                <i className="fa-solid fa-minus text-xs sm:text-base"></i>
+                                                                            </button>
+                                                                            <span className="font-black text-gray-800 min-w-[1rem] sm:min-w-[1.5rem] text-center text-sm sm:text-base">{cartItem.qty}</span>
+                                                                            <button 
+                                                                                onClick={() => handleAddToCartOrShowOptions(item)}
+                                                                                className="w-7 h-7 sm:w-8 sm:h-8 bg-brand-red text-white rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
+                                                                            >
+                                                                                <i className="fa-solid fa-plus text-xs sm:text-base"></i>
+                                                                            </button>
+                                                                        </div>
+                                                                    ) : (
+                                                                        <button 
+                                                                            onClick={() => handleAddToCartOrShowOptions(item)}
+                                                                            className="bg-brand-red text-white text-sm font-bold px-3 sm:px-4 py-2 rounded-lg shadow-sm active:scale-95 transition-transform flex items-center gap-1 sm:gap-2 whitespace-nowrap"
+                                                                        >
+                                                                            <i className="fa-solid fa-plus"></i> Ekle
+                                                                            {item.options && item.options.length > 0 && <i className="fa-solid fa-chevron-down text-[10px] opacity-75"></i>}
+                                                                        </button>
+                                                                    )}
+                                                                    
+                                                                    {/* 1.5 Porsiyon */}
+                                                                    {showOneHalf && (
+                                                                        cartItemOneHalf ? (
+                                                                            <div className="flex items-center gap-1 sm:gap-1.5 bg-orange-100 rounded-lg p-1 shadow-inner">
+                                                                                <button 
+                                                                                    onClick={() => removeFromCart(itemOneHalf)}
+                                                                                    className="w-7 h-7 sm:w-8 sm:h-8 bg-white text-orange-600 rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
+                                                                                >
+                                                                                    <i className="fa-solid fa-minus text-xs sm:text-base"></i>
+                                                                                </button>
+                                                                                <span className="font-black text-orange-800 min-w-[1.25rem] sm:min-w-[1.5rem] text-center text-sm sm:text-base leading-none flex flex-col items-center justify-center" title="1.5 Porsiyon">
+                                                                                    <span className="text-[9px] text-orange-600 mb-0.5">1.5</span>
+                                                                                    <span>{cartItemOneHalf.qty}</span>
+                                                                                </span>
+                                                                                <button 
+                                                                                    onClick={() => handleAddToCartOrShowOptions(itemOneHalf)}
+                                                                                    className="w-7 h-7 sm:w-8 sm:h-8 bg-orange-500 text-white rounded shadow-sm flex items-center justify-center font-bold active:scale-95"
+                                                                                >
+                                                                                    <i className="fa-solid fa-plus text-xs sm:text-base"></i>
+                                                                                </button>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <button 
+                                                                                onClick={() => handleAddToCartOrShowOptions(itemOneHalf)}
+                                                                                className="bg-orange-500 text-white text-sm font-bold px-2 sm:px-3 py-2 rounded-lg shadow-sm active:scale-95 transition-transform whitespace-nowrap flex items-center justify-center"
+                                                                            >
+                                                                                1.5
+                                                                            </button>
+                                                                        )
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })()}
+                                                    </div>
+                                                )}
                                     </div>
                                 ))}
                             </div>

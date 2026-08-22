@@ -1,79 +1,17 @@
         // --- 1. MENÜ VERİLERİ VE KATEGORİ MODAL MANTIĞI ---
-        const menuData = {
-            kahvalti: {
-                title: "Patates ve Çorba",
-                items: [
-                    { name: "Mercimek Çorbası", desc: "Mercimek, Soğan, Havuç, Et suyu, Tereyağı" },
-                    { name: "Patates Kızartması", desc: "Patates, Sıvı yağ, Tuz | ~300 Gr" }
-                ]
-            },
-            pideler: {
-                title: "Pideler & Lahmacun",
-                items: [
-                    { name: "Beyaz Peynirli Pide", desc: "Beyaz peynir, Maydanoz, Yumurta" },
-                    { name: "Mantarlı Pide", desc: "Mantar, Kaşar peyniri, Domates, Biber" },
-                    { name: "Sucuklu Pide", desc: "Dana sucuk, Kaşar peyniri, Tereyağı" },
-                    { name: "Kıymalı Pide", desc: "Dana kıyma, Soğan, Domates, Biber" },
-                    { name: "Kıymalı Yumurtalı", desc: "Dana kıyma, Yumurta, Soğan, Baharat" },
-                    { name: "Kıymalı Kaşarlı", desc: "Dana kıyma, Kaşar peyniri, Soğan" },
-                    { name: "Kuşbaşılı Pide", desc: "Kuşbaşı dana eti, Domates, Yeşil biber" },
-                    { name: "Kuşbaşılı Kaşarlı", desc: "Kuşbaşı dana eti, Kaşar peyniri, Biber" },
-                    { name: "Kuşbaşılı Yumurtalı", desc: "Kuşbaşı dana eti, Yumurta, Domates" },
-                    { name: "Kaşarlı Pide", desc: "Odun ateşinde kızarmış bol kaşarlı pide." },
-                    { name: "Karışık Pide", desc: "Kıyma, Kuşbaşı, Sucuk, Kaşar peyniri" },
-                    { name: "Tavuklu Pide", desc: "Tavuk göğsü, Kaşar peyniri, Domates, Biber" },
-                    { name: "Kapalı Karadeniz", desc: "Dana eti/kıyma, Soğan, Bol tereyağı" },
-                    { name: "Kapalı Kaşarlı", desc: "Kaşar peyniri, Tereyağı, Özel hamur" },
-                    { name: "Lahmacun Acısız", desc: "Dana kıyma, Sarımsak, Domates, Maydanoz" },
-                    { name: "Lahmacun Acılı", desc: "Dana kıyma, Sarımsak, Domates, Maydanoz" },
-                    { name: "Antep Lahmacun", desc: "Zırh kıyması, Bol sarımsak, Baharat" },
-                    { name: "Peymacun", desc: "Peynir, Maydanoz, Lahmacun hamuru" }
-                ]
-            },
-            kebaplar: {
-                title: "Kebaplar & Dürümler",
-                items: [
-                    { name: "Adana Kebap", desc: "Zırh kıyması, Kuyruk yağı, Pul biber (Acılı) | ~180 Gr" },
-                    { name: "Adana Dürüm", desc: "Zırh kıyması, Kuyruk yağı, Pul biber (Acılı) | ~180 Gr" },
-                    { name: "Urfa Kebap", desc: "Zırh kıyması, Tuz, Dana/Kuzu eti (Acısız) | ~180 Gr" },
-                    { name: "Urfa Dürüm", desc: "Zırh kıyması, Tuz, Dana/Kuzu eti (Acısız) | ~180 Gr" },
-                    { name: "Beyti Kebap (Soslu)", desc: "Kebap eti, Yufka, Domates sosu, Yoğurt | ~180 Gr" },
-                    { name: "Tavuk Şiş", desc: "Marine tavuk eti, Yoğurt, Salça, Kekik | ~200 Gr" },
-                    { name: "Tavuk Kanat", desc: "Marine tavuk eti, Yoğurt, Salça, Kekik | ~220 Gr" },
-                    { name: "Karışık Izgara", desc: "Adana, Urfa, Tavuk, Et şiş, Kanat | ~400 Gr" },
-                    { name: "Yoğurtlu Kebap", desc: "Kebap eti, Pide, Yoğurt, Tereyağı | ~180 Gr" },
-                    { name: "Sac Kavurma", desc: "Küçük dana eti, Soğan, Biber, Domates | ~220 Gr" },
-                    { name: "Et Şiş", desc: "Kuşbaşı et, Kuyruk yağı, Tuz | ~220 Gr" }
-                ]
-            },
-            kiremitler: {
-                title: "Kiremit Lezzetleri",
-                items: [
-                    { name: "Kiremitte Kuşbaşı", desc: "Dana eti, Domates, Biber, Sarımsak" },
-                    { name: "Kiremitte Tavuk", desc: "Marine tavuk eti, Domates, Biber, Sarımsak" }
-                ]
-            },
-            tatlilar: {
-                title: "Tatlılar",
-                items: [
-                    { name: "Künefe", desc: "" }
-                ]
-            },
-            icecekler: {
-                title: "İçecekler",
-                items: [
-                    { name: "Coca Cola / Coca Cola Zero", desc: "" },
-                    { name: "Fanta", desc: "" },
-                    { name: "Fuse Tea", desc: "Kutu İçecek" },
-                    { name: "Ayran (Büyük Boy)", desc: "" },
-                    { name: "Sprite / Soda / Su / Şalgam", desc: "Soğuk İçecekler" },
-                    { name: "Çay", desc: "" },
-                    { name: "1 Lt. Ayran", desc: "" },
-                    { name: "1 Lt. Coca Cola / Zero / Fanta", desc: "" },
-                    { name: "2.5 Lt. Coca Cola / Fanta", desc: "" }
-                ]
-            }
-        };
+        let menuData = {};
+
+        // Sayfa yüklendiğinde admin panelindeki güncel menüyü çek
+        fetch('/api/menu?t=' + Date.now())
+            .then(res => res.json())
+            .then(data => {
+                if (data && Object.keys(data).length > 0) {
+                    menuData = data;
+                }
+            })
+            .catch(err => {
+                console.error("Menü yüklenirken hata oluştu:", err);
+            });
 
         function openCategory(categoryId) {
             const data = menuData[categoryId];
@@ -85,11 +23,16 @@
             let html = '<div class="space-y-5">';
             
             data.items.forEach(item => {
-                const descHtml = item.desc ? `<p class="text-sm text-gray-500 mt-1">${item.desc}</p>` : '';
+                if (item.isHidden) return;
+                
+                const descHtml = item.desc ? `<p class="text-sm text-gray-700 font-medium mt-1 line-clamp-2" style="text-shadow: 0 1px 2px rgba(255,255,255,0.9)">${item.desc}</p>` : '';
+                const imgHtml = item.image ? `<div class="absolute right-0 top-0 bottom-0 w-3/4 sm:w-1/2 z-0 pointer-events-none" style="-webkit-mask-image: linear-gradient(to right, transparent, black 70%); mask-image: linear-gradient(to right, transparent, black 70%)"><img src="${item.image}" alt="${item.name}" class="w-full h-full object-cover opacity-30 mix-blend-multiply" loading="lazy"></div>` : '';
+                
                 html += `
-                    <div class="flex justify-between items-start border-b border-gray-100 pb-4 last:border-0 last:pb-0 hover:bg-gray-50 p-2 rounded-lg transition-colors">
-                        <div>
-                            <h5 class="font-bold text-gray-900 text-lg font-serif">${item.name}</h5>
+                    <div class="relative overflow-hidden flex justify-start items-center border-b border-gray-100 pb-4 mb-4 last:border-0 last:pb-0 last:mb-0 hover:bg-gray-50 p-3 rounded-xl transition-colors">
+                        ${imgHtml}
+                        <div class="flex-1 min-w-0 z-10 relative">
+                            <h5 class="font-bold text-gray-900 text-lg font-serif leading-tight truncate" style="text-shadow: 0 1px 2px rgba(255,255,255,0.9)">${item.name}</h5>
                             ${descHtml}
                         </div>
                     </div>

@@ -14,6 +14,10 @@ export async function GET() {
         if (!db) db = { tables: {}, pendingOrders: [], settings: { autoApprove: false } };
         if (!db.pendingOrders) db.pendingOrders = [];
         if (!db.settings) db.settings = { autoApprove: false };
+        if (!db.tables) db.tables = {};
+        for (let i = 1; i <= 6; i++) {
+            if (!db.tables[i.toString()]) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
+        }
         
         if (cleanInactiveTables(db)) {
             await redis.set('aspava:tables', db);
@@ -42,6 +46,10 @@ export async function POST(request: Request) {
         if (!db) return NextResponse.json({ error: 'DB error' }, { status: 500 });
         if (!db.pendingOrders) db.pendingOrders = [];
         if (!db.settings) db.settings = { autoApprove: false };
+        if (!db.tables) db.tables = {};
+        for (let i = 1; i <= 6; i++) {
+            if (!db.tables[i.toString()]) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
+        }
 
         if (action === 'open_table' && tableId) {
             if (db.tables[tableId] && !db.tables[tableId].sessionId) {
@@ -104,7 +112,27 @@ export async function POST(request: Request) {
         } else if (action === 'update_table_order' && tableId && orderId && status) {
             if (db.tables[tableId]) {
                 const to = db.tables[tableId].orders.find((o: any) => o.id === orderId);
-                if (to) to.status = status;
+                if (to) {
+                    to.status = status;
+                    // Eğer iptal edildiyse siparişin timestamp'ini de güncelleyebiliriz (opsiyonel, genelde dokunmayız)
+                }
+            }
+        } else if (action === 'edit_order_item' && tableId && orderId && items) {
+            if (db.tables[tableId]) {
+                const to = db.tables[tableId].orders.find((o: any) => o.id === orderId);
+                if (to) {
+                    to.items = items;
+                    db.tables[tableId].lastActivity = Date.now();
+                    
+                    const rawLog: any = await redis.get('aspava:orderLog');
+                    if (rawLog && Array.isArray(rawLog)) {
+                        const logEntry = rawLog.find(e => e.id === orderId);
+                        if (logEntry) {
+                            logEntry.items = items;
+                            await redis.set('aspava:orderLog', rawLog);
+                        }
+                    }
+                }
             }
         } else if (action === 'add_to_table' && tableId && items) {
             if (db.tables[tableId]) {
@@ -136,6 +164,21 @@ export async function POST(request: Request) {
             }
         } else if (action === 'update_settings' && settings) {
             db.settings = { ...db.settings, ...settings };
+        } else if (action === 'add_table') {
+            const currentTables = Object.keys(db.tables).map(Number).filter(n => !isNaN(n));
+            const maxTable = currentTables.length > 0 ? Math.max(...currentTables) : 6;
+            const newTableId = (maxTable + 1).toString();
+            db.tables[newTableId] = { sessionId: null, orders: [], lastActivity: null };
+        } else if (action === 'remove_table' && tableId) {
+            const tIdNum = Number(tableId);
+            if (tIdNum > 6 && db.tables[tableId]) {
+                if (db.tables[tableId].sessionId) {
+                    return NextResponse.json({ error: 'Masa dolu olduğu için silinemez. Önce masayı kapatın.' }, { status: 400 });
+                }
+                delete db.tables[tableId];
+            } else {
+                return NextResponse.json({ error: 'Bu masa silinemez.' }, { status: 400 });
+            }
         }
 
         await redis.set('aspava:tables', db);

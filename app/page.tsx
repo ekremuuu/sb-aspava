@@ -1,6 +1,46 @@
-export default function Page() {
+import { redis } from '@/lib/redis';
+
+export default async function Page() {
+  let menuData = await redis.get('aspava:menu') as Record<string, any>;
+  if (!menuData) menuData = {};
+
+  const categoryStyles = [
+      { bg: 'bg-yellow-500', icon: 'fa-mug-hot', rot: 'group-hover:rotate-12' },
+      { bg: 'bg-orange-400', icon: 'fa-fire-burner', rot: 'group-hover:-rotate-12' },
+      { bg: 'bg-red-500', icon: 'fa-utensils', rot: 'group-hover:rotate-12' },
+      { bg: 'bg-amber-600', icon: 'fa-bowl-food', rot: 'group-hover:-rotate-12' },
+      { bg: 'bg-pink-400', icon: 'fa-stroopwafel', rot: 'group-hover:rotate-12' },
+      { bg: 'bg-blue-400', icon: 'fa-bottle-water', rot: 'group-hover:-rotate-12' },
+      { bg: 'bg-green-500', icon: 'fa-leaf', rot: 'group-hover:rotate-12' },
+      { bg: 'bg-purple-500', icon: 'fa-burger', rot: 'group-hover:-rotate-12' }
+  ];
+
+  let categoriesHtml = '';
+  let styleIndex = 0;
+  
+  if (Object.keys(menuData).length === 0) {
+      categoriesHtml = '<div class="col-span-2 sm:col-span-3 text-center text-gray-500 py-8"><p>Henüz menü eklenmemiş.</p></div>';
+  } else {
+      Object.keys(menuData).forEach((key) => {
+          const category = menuData[key];
+          const visibleItems = category.items.filter((item: any) => !item.isHidden);
+          if (visibleItems.length === 0) return;
+
+          const style = categoryStyles[styleIndex % categoryStyles.length];
+          categoriesHtml += `
+          <div onclick="openCategory('${key}')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center">
+              <div class="w-14 h-14 sm:w-16 sm:h-16 ${style.bg} border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform ${style.rot} transition-transform shadow-[2px_2px_0_0_#b91c1c]">
+                  <i class="fa-solid ${style.icon}"></i>
+              </div>
+              <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">${category.title}</h4>
+          </div>
+          `;
+          styleIndex++;
+      });
+  }
+
   return (
-    <div dangerouslySetInnerHTML={{__html: `
+    <div suppressHydrationWarning dangerouslySetInnerHTML={{__html: `
 
     <!-- Sipariş Modal -->
     <div id="orderModal" class="modal fixed inset-0 flex items-center justify-center bg-gray-900/80 backdrop-blur-md px-4 z-50">
@@ -244,48 +284,8 @@ export default function Page() {
 
 
             <!-- Menu Categories Grid: 2-col mobile, 3-col desktop -->
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-8 max-w-5xl mx-auto">
-                <div onclick="openCategory('kahvalti')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 bg-yellow-500 border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform group-hover:rotate-12 transition-transform shadow-[2px_2px_0_0_#b91c1c]">
-                        <i class="fa-solid fa-mug-hot"></i>
-                    </div>
-                    <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">Patates & Çorba</h4>
-                </div>
-
-                <div onclick="openCategory('pideler')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center delay-100">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 bg-orange-400 border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform group-hover:-rotate-12 transition-transform shadow-[2px_2px_0_0_#b91c1c]">
-                        <i class="fa-solid fa-fire-burner"></i>
-                    </div>
-                    <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">Pideler &amp; Lahmacun</h4>
-                </div>
-
-                <div onclick="openCategory('kebaplar')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center delay-200">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 bg-red-500 border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform group-hover:rotate-12 transition-transform shadow-[2px_2px_0_0_#b91c1c]">
-                        <i class="fa-solid fa-utensils"></i>
-                    </div>
-                    <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">Kebaplar</h4>
-                </div>
-
-                <div onclick="openCategory('kiremitler')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 bg-amber-600 border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform group-hover:-rotate-12 transition-transform shadow-[2px_2px_0_0_#b91c1c]">
-                        <i class="fa-solid fa-bowl-food"></i>
-                    </div>
-                    <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">Kiremitler</h4>
-                </div>
-
-                <div onclick="openCategory('tatlilar')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center delay-100">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 bg-pink-400 border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform group-hover:rotate-12 transition-transform shadow-[2px_2px_0_0_#b91c1c]">
-                        <i class="fa-solid fa-stroopwafel"></i>
-                    </div>
-                    <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">Tatlılar</h4>
-                </div>
-
-                <div onclick="openCategory('icecekler')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center delay-200">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 bg-blue-400 border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform group-hover:-rotate-12 transition-transform shadow-[2px_2px_0_0_#b91c1c]">
-                        <i class="fa-solid fa-bottle-water"></i>
-                    </div>
-                    <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">İçecekler</h4>
-                </div>
+            <div id="categories-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-8 max-w-5xl mx-auto">
+                ${categoriesHtml}
             </div>
 
             <div class="mt-4 sm:mt-6 text-center fade-in">

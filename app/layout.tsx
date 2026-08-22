@@ -53,7 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="font-sans bg-brand-light text-gray-800 antialiased selection:bg-brand-red selection:text-white">
         {children}
-        <script src="/main.js"></script>
+        <script src="/main.js?v=2"></script>
       </body>
     </html>
   );

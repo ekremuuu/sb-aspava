@@ -31,6 +31,10 @@ export default function Panel() {
     const [adminCart, setAdminCart] = useState<{name: string, price: number, qty: number}[]>([]);
     const [adminSearchQuery, setAdminSearchQuery] = useState('');
     const [adminModalTab, setAdminModalTab] = useState<'all' | 'popular'>('popular');
+    
+    const [managingShortcuts, setManagingShortcuts] = useState(false);
+    const [shortcutSearch, setShortcutSearch] = useState('');
+    const [uploadingImage, setUploadingImage] = useState<string | null>(null);
 
     const [adminData, setAdminData] = useState<any>(null);
     const audioUnlockedRef = useRef(false);
@@ -469,6 +473,70 @@ export default function Panel() {
         const newData = { ...menuData };
         newData[categoryKey].items.push({ name, desc: desc || '', price: price || '', allowOneHalf: false });
         setMenuData(newData);
+    };
+
+    const handleToggleShortcut = (categoryKey: string, itemIndex: number, newValue: boolean) => {
+        const newData = { ...menuData };
+        newData[categoryKey].items[itemIndex].isShortcut = newValue;
+        setMenuData(newData);
+    };
+
+    const handleToggleHidden = (categoryKey: string, itemIndex: number, newValue: boolean) => {
+        const newData = { ...menuData };
+        newData[categoryKey].items[itemIndex].isHidden = newValue;
+        setMenuData(newData);
+    };
+    
+    const handleImageUpload = async (categoryKey: string, itemIndex: number, file: File) => {
+        if (!file) return;
+        const uploadKey = `${categoryKey}-${itemIndex}`;
+        setUploadingImage(uploadKey);
+        
+        try {
+            const formData = new FormData();
+            formData.append('image', file);
+            
+            const res = await fetch('https://api.imgbb.com/1/upload?key=934ed831ffbaef0dc38e4bea721370fb', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+                const newData = { ...menuData };
+                newData[categoryKey].items[itemIndex].image = data.data.url;
+                setMenuData(newData);
+            } else {
+                alert('Fotoğraf yüklenemedi: ' + data.error?.message);
+            }
+        } catch (e) {
+            console.error(e);
+            alert('Fotoğraf yüklenirken bir hata oluştu.');
+        } finally {
+            setUploadingImage(null);
+        }
+    };
+
+    const handleRemoveImage = (categoryKey: string, itemIndex: number) => {
+        if (!confirm('Görseli kaldırmak istediğinize emin misiniz?')) return;
+        const newData = { ...menuData };
+        delete newData[categoryKey].items[itemIndex].image;
+        setMenuData(newData);
+    };
+
+    const handleToggleShortcutQuick = async (categoryKey: string, itemIndex: number, newValue: boolean) => {
+        const newData = { ...menuData };
+        newData[categoryKey].items[itemIndex].isShortcut = newValue;
+        setMenuData(newData);
+        try {
+            await fetch('/api/menu', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(newData)
+            });
+        } catch (e) {
+            console.error(e);
+        }
     };
 
     const handleDeleteItem = (categoryKey: string, itemIndex: number) => {
@@ -1147,7 +1215,7 @@ export default function Panel() {
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                         {category.items.map((item: any, index: number) => (
-                                            <div key={index} className="flex justify-between items-start bg-white p-4 rounded-lg shadow-sm border border-gray-100 relative group">
+                                            <div key={index} className={`flex justify-between items-start bg-white p-4 rounded-lg shadow-sm border ${item.isHidden ? 'border-red-200 bg-red-50/20 opacity-75' : 'border-gray-100'} relative group`}>
                                                 <div className="flex-1 pr-4 flex flex-col gap-1">
                                                     <input 
                                                         type="text"
@@ -1162,33 +1230,97 @@ export default function Panel() {
                                                         className="text-xs text-gray-500 bg-transparent border border-transparent hover:border-gray-200 focus:border-brand-red outline-none w-full rounded px-1 -ml-1 resize-y min-h-[40px] leading-tight"
                                                         placeholder="Açıklama / İçindekiler"
                                                     />
-                                                    <label className="flex items-center gap-2 mt-2 text-xs font-bold text-gray-700 cursor-pointer">
-                                                        <input 
-                                                            type="checkbox" 
-                                                            checked={!!item.allowOneHalf} 
-                                                            onChange={(e) => handleToggleOneHalf(categoryKey, index, e.target.checked)}
-                                                            className="w-4 h-4 text-brand-red rounded border-gray-300 focus:ring-brand-red"
-                                                        />
-                                                        1.5 Porsiyon Aktif
-                                                    </label>
-                                                    <label className="flex items-center gap-2 mt-1 text-xs font-bold text-gray-700 cursor-pointer">
-                                                        <input 
-                                                            type="checkbox" 
-                                                            checked={!!item.askSpicy} 
-                                                            onChange={(e) => handleToggleSpicyOption(categoryKey, index, e.target.checked)}
-                                                            className="w-4 h-4 text-brand-red rounded border-gray-300 focus:ring-brand-red"
-                                                        />
-                                                        Acılı/Acısız Seçimi Aktif
-                                                    </label>
-                                                    <label className="flex items-center gap-2 mt-1 text-xs font-bold text-gray-700 cursor-pointer">
-                                                        <input 
-                                                            type="checkbox" 
-                                                            checked={!!item.askDurum} 
-                                                            onChange={(e) => handleToggleDurumOption(categoryKey, index, e.target.checked)}
-                                                            className="w-4 h-4 text-brand-red rounded border-gray-300 focus:ring-brand-red"
-                                                        />
-                                                        Tabak/Dürüm Seçimi Aktif
-                                                    </label>
+                                                    
+                                                    {/* Görsel Ekleme Alanı */}
+                                                    <div className="flex gap-2 items-center mb-2 mt-1">
+                                                        {item.image ? (
+                                                            <div className="relative group/img flex-shrink-0">
+                                                                <img src={item.image} alt={item.name} className="w-14 h-14 object-cover rounded-lg border border-gray-200 shadow-sm" />
+                                                                <button 
+                                                                    onClick={() => handleRemoveImage(categoryKey, index)}
+                                                                    className="absolute -top-2 -right-2 bg-red-500 text-white w-5 h-5 rounded-full opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-[10px] shadow-sm hover:bg-red-600"
+                                                                    title="Görseli Kaldır"
+                                                                >
+                                                                    <i className="fa-solid fa-xmark"></i>
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <label className="cursor-pointer bg-gray-50 border border-dashed border-gray-300 text-gray-500 hover:text-brand-red hover:bg-red-50 hover:border-brand-red/50 transition-colors w-14 h-14 rounded-lg flex flex-col items-center justify-center text-[10px] text-center p-1 shadow-sm flex-shrink-0">
+                                                                {uploadingImage === `${categoryKey}-${index}` ? (
+                                                                    <i className="fa-solid fa-circle-notch fa-spin text-brand-red"></i>
+                                                                ) : (
+                                                                    <>
+                                                                        <i className="fa-solid fa-camera mb-0.5 text-xs"></i>
+                                                                        <span>Görsel</span>
+                                                                    </>
+                                                                )}
+                                                                <input 
+                                                                    type="file" 
+                                                                    accept="image/*" 
+                                                                    className="hidden" 
+                                                                    disabled={uploadingImage === `${categoryKey}-${index}`}
+                                                                    onChange={(e) => {
+                                                                        if(e.target.files && e.target.files[0]) handleImageUpload(categoryKey, index, e.target.files[0]);
+                                                                    }} 
+                                                                />
+                                                            </label>
+                                                        )}
+                                                        <div className="text-[10px] text-gray-400 leading-tight">
+                                                            {item.image ? 'Görsel eklendi.' : 'QR menüde göstermek için isteğe bağlı bir fotoğraf ekleyin.'}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex gap-4 mb-2 mt-2 flex-wrap">
+                                                        <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={item.allowOneHalf}
+                                                                onChange={(e) => handleToggleOneHalf(categoryKey, index, e.target.checked)}
+                                                                className="w-4 h-4 text-brand-red rounded focus:ring-brand-red"
+                                                            />
+                                                            <span>1.5 Porsiyon Seçeneği</span>
+                                                        </label>
+                                                        
+                                                        <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={item.isShortcut || false}
+                                                                onChange={(e) => handleToggleShortcut(categoryKey, index, e.target.checked)}
+                                                                className="w-4 h-4 text-brand-red rounded focus:ring-brand-red"
+                                                            />
+                                                            <span>Hızlı Sipariş Butonu Yap</span>
+                                                        </label>
+
+                                                        <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={item.isHidden || false}
+                                                                onChange={(e) => handleToggleHidden(categoryKey, index, e.target.checked)}
+                                                                className="w-4 h-4 text-brand-red rounded focus:ring-brand-red"
+                                                            />
+                                                            <span>Ana Menüden Gizle</span>
+                                                        </label>
+                                                    </div>
+                                                    <div className="flex gap-4 flex-wrap mt-1">
+                                                        <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
+                                                            <input 
+                                                                type="checkbox" 
+                                                                checked={!!item.askSpicy} 
+                                                                onChange={(e) => handleToggleSpicyOption(categoryKey, index, e.target.checked)}
+                                                                className="w-4 h-4 text-brand-red rounded border-gray-300 focus:ring-brand-red"
+                                                            />
+                                                            Acılı/Acısız Seçimi Aktif
+                                                        </label>
+                                                        <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
+                                                            <input 
+                                                                type="checkbox" 
+                                                                checked={!!item.askDurum} 
+                                                                onChange={(e) => handleToggleDurumOption(categoryKey, index, e.target.checked)}
+                                                                className="w-4 h-4 text-brand-red rounded border-gray-300 focus:ring-brand-red"
+                                                            />
+                                                            Tabak/Dürüm Seçimi Aktif
+                                                        </label>
+                                                    </div>
                                                 </div>
                                                 <div className="w-36 flex items-center gap-2">
                                                     <input 
@@ -1270,9 +1402,17 @@ export default function Panel() {
 
                         {/* Active Tables */}
                         <div>
-                            <h2 className="text-2xl font-bold text-gray-800 mb-6">Açık Masalar</h2>
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="text-2xl font-bold text-gray-800">Açık Masalar</h2>
+                                <button
+                                    onClick={() => handleAction('add_table', {})}
+                                    className="bg-gray-100 hover:bg-brand-red hover:text-white text-gray-700 text-sm font-bold px-4 py-2.5 rounded-lg transition-all shadow-sm border border-gray-200 hover:border-brand-red flex items-center gap-2 active:scale-95"
+                                >
+                                    <i className="fa-solid fa-plus"></i> Yeni Masa Ekle
+                                </button>
+                            </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {Object.keys(adminData.tables).map((tableId) => {
+                                {Object.keys(adminData.tables).sort((a, b) => Number(a) - Number(b)).map((tableId) => {
                                     const table = adminData.tables[tableId];
                                     const isActive = !!table.sessionId;
                                     return (
@@ -1314,13 +1454,26 @@ export default function Panel() {
                                             </div>
                                             
                                             {!isActive && (
-                                                <div className="mt-4">
+                                                <div className="mt-4 flex gap-2">
                                                     <button 
                                                         onClick={() => handleAction('open_table', { tableId })}
-                                                        className="w-full bg-brand-red text-white text-sm font-bold px-4 py-3 rounded-lg hover:bg-brand-dark transition-colors shadow-sm flex items-center justify-center gap-2"
+                                                        className="flex-1 bg-brand-red text-white text-sm font-bold px-4 py-3 rounded-lg hover:bg-brand-dark transition-colors shadow-sm flex items-center justify-center gap-2"
                                                     >
                                                         <i className="fa-solid fa-play"></i> Masayı Aç
                                                     </button>
+                                                    {Number(tableId) > 6 && (
+                                                        <button 
+                                                            onClick={() => {
+                                                                if(window.confirm(`Masa ${tableId}'yi silmek istediğinize emin misiniz?`)) {
+                                                                    handleAction('remove_table', { tableId });
+                                                                }
+                                                            }}
+                                                            className="bg-gray-100 text-red-500 hover:bg-red-50 hover:border-red-200 border border-transparent text-sm font-bold px-4 py-3 rounded-lg transition-colors shadow-sm flex items-center justify-center"
+                                                            title="Masayı Sil"
+                                                        >
+                                                            <i className="fa-solid fa-trash"></i>
+                                                        </button>
+                                                    )}
                                                 </div>
                                             )}
                                             
@@ -1345,9 +1498,44 @@ export default function Panel() {
                                                                 </div>
                                                             <div className={order.status === 'iptal' ? 'opacity-50 line-through' : ''}>
                                                                 {order.items.map((i:any, iIdx:number) => (
-                                                                    <div key={iIdx} className="font-medium text-sm text-gray-800 flex justify-between">
-                                                                        <span>• {i.qty}x {i.name}</span>
-                                                                        <span className="text-gray-500 font-normal text-xs">₺{((i.price || 0) * i.qty).toFixed(2)}</span>
+                                                                    <div key={iIdx} className="font-medium text-sm text-gray-800 flex justify-between items-center py-1.5 border-b border-dashed border-gray-100 last:border-0 group">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <span>• {i.qty}x {i.name}</span>
+                                                                        </div>
+                                                                        <div className="flex items-center gap-3">
+                                                                            <span className="text-gray-500 font-normal text-xs">₺{((i.price || 0) * i.qty).toFixed(2)}</span>
+                                                                            {order.status !== 'iptal' && (
+                                                                                <div className="flex items-center gap-0.5 bg-gray-50 border border-gray-200 rounded p-0.5 shadow-sm">
+                                                                                    <button 
+                                                                                        onClick={() => {
+                                                                                            const newItems = JSON.parse(JSON.stringify(order.items));
+                                                                                            if (newItems[iIdx].qty > 1) {
+                                                                                                newItems[iIdx].qty--;
+                                                                                            } else {
+                                                                                                newItems.splice(iIdx, 1);
+                                                                                            }
+                                                                                            if (newItems.length === 0) {
+                                                                                                if(window.confirm('Bu siparişteki son ürünü de siliyorsunuz. Tüm sipariş iptal edilsin mi?')) {
+                                                                                                    handleAction('update_table_order', { tableId, orderId: order.id, status: 'iptal' });
+                                                                                                }
+                                                                                            } else {
+                                                                                                handleAction('edit_order_item', { tableId, orderId: order.id, items: newItems });
+                                                                                            }
+                                                                                        }}
+                                                                                        className="w-6 h-6 flex items-center justify-center text-red-500 hover:bg-red-100 rounded transition-colors active:scale-95"
+                                                                                    ><i className="fa-solid fa-minus text-[11px]"></i></button>
+                                                                                    <div className="w-px h-4 bg-gray-200 mx-0.5"></div>
+                                                                                    <button 
+                                                                                        onClick={() => {
+                                                                                            const newItems = JSON.parse(JSON.stringify(order.items));
+                                                                                            newItems[iIdx].qty++;
+                                                                                            handleAction('edit_order_item', { tableId, orderId: order.id, items: newItems });
+                                                                                        }}
+                                                                                        className="w-6 h-6 flex items-center justify-center text-green-500 hover:bg-green-100 rounded transition-colors active:scale-95"
+                                                                                    ><i className="fa-solid fa-plus text-[11px]"></i></button>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
                                                                     </div>
                                                                 ))}
                                                             </div>
@@ -1375,6 +1563,39 @@ export default function Panel() {
                                                         ))}
                                                         {table.orders.length === 0 && <span className="text-sm text-gray-400">Henüz sipariş yok. Menüye bakıyorlar...</span>}
                                                     </div>
+                                                    {menuData && (() => {
+                                                        let shortcutItems: {name: string, price: string, cKey: string, iIdx: number}[] = [];
+                                                        Object.keys(menuData).forEach(catKey => {
+                                                            menuData[catKey].items.forEach((item: any, iIdx: number) => {
+                                                                if (item.isShortcut) {
+                                                                    shortcutItems.push({name: item.name, price: item.price, cKey: catKey, iIdx});
+                                                                }
+                                                            });
+                                                        });
+                                                        return (
+                                                            <div className="mb-4 bg-gray-50 p-2 rounded-lg border border-gray-100 flex flex-wrap gap-2">
+                                                                {shortcutItems.map((sc, i) => (
+                                                                    <button
+                                                                        key={i}
+                                                                        onClick={() => {
+                                                                            handleAction('add_table_item_direct', { tableId, item: { name: sc.name, price: parseFloat(sc.price || '0'), qty: 1 } });
+                                                                        }}
+                                                                        className="bg-white border border-gray-200 text-gray-700 text-xs font-bold px-2 py-1.5 rounded shadow-sm hover:border-brand-red hover:text-brand-red active:scale-95 transition-all truncate max-w-[120px]"
+                                                                        title={sc.name}
+                                                                    >
+                                                                        {sc.name}
+                                                                    </button>
+                                                                ))}
+                                                                <button
+                                                                    onClick={() => setManagingShortcuts(true)}
+                                                                    className="bg-gray-100 border border-dashed border-gray-300 text-gray-400 text-xs font-bold px-2 py-1.5 rounded hover:bg-gray-200 hover:text-gray-600 active:scale-95 transition-all flex items-center justify-center min-w-[32px]"
+                                                                    title="Kısayol Düzenle"
+                                                                >
+                                                                    <i className="fa-solid fa-plus"></i>
+                                                                </button>
+                                                            </div>
+                                                        );
+                                                    })()}
                                                     <div className="flex gap-2 flex-wrap">
                                                         <button 
                                                             onClick={() => setAddingToTable(tableId)}
@@ -1410,6 +1631,68 @@ export default function Panel() {
                     </div>
                 )}
 
+            {/* Shortcut Manager Modal */}
+            {managingShortcuts && menuData && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+                    <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] animate-fade-in">
+                        <div className="p-5 border-b border-gray-200 flex justify-between items-center bg-gray-50 rounded-t-2xl">
+                            <div>
+                                <h2 className="text-xl font-black text-gray-800">Kısayol Yöneticisi</h2>
+                                <p className="text-xs text-gray-500 mt-1">Masalarda hızlı sipariş için görünecek ürünleri seçin.</p>
+                            </div>
+                            <button onClick={() => { setManagingShortcuts(false); setShortcutSearch(''); }} className="text-gray-500 hover:text-gray-700 w-8 h-8 flex items-center justify-center bg-gray-200 rounded-full transition-colors">
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                        <div className="p-4 border-b border-gray-100 bg-white">
+                            <div className="relative">
+                                <i className="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                                <input 
+                                    type="text" 
+                                    placeholder="Ürün ara..." 
+                                    value={shortcutSearch}
+                                    onChange={(e) => setShortcutSearch(e.target.value)}
+                                    autoFocus
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl py-2 pl-10 pr-4 focus:ring-2 focus:ring-brand-red text-gray-800 font-medium outline-none transition-all"
+                                />
+                            </div>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-5 space-y-6 bg-gray-50">
+                            {Object.keys(menuData).map((catKey) => {
+                                const category = menuData[catKey];
+                                const filtered = category.items.filter((item: any) => normalizeText(item.name).includes(normalizeText(shortcutSearch)));
+                                if (filtered.length === 0) return null;
+                                return (
+                                    <div key={catKey}>
+                                        <h3 className="font-bold text-gray-700 text-sm mb-3 border-b pb-1">{category.title}</h3>
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                            {category.items.map((item: any, iIdx: number) => {
+                                                if (!normalizeText(item.name).includes(normalizeText(shortcutSearch))) return null;
+                                                const isSelected = !!item.isShortcut;
+                                                return (
+                                                    <div 
+                                                        key={iIdx} 
+                                                        onClick={() => handleToggleShortcutQuick(catKey, iIdx, !isSelected)}
+                                                        className={`cursor-pointer p-2 rounded-lg border-2 flex items-center justify-between transition-all ${isSelected ? 'border-brand-red bg-red-50/50' : 'border-gray-200 bg-white hover:border-gray-300'}`}
+                                                    >
+                                                        <div className="flex flex-col min-w-0 pr-2">
+                                                            <span className={`text-xs font-bold truncate ${isSelected ? 'text-brand-red' : 'text-gray-700'}`}>{item.name}</span>
+                                                        </div>
+                                                        <div className={`w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center ${isSelected ? 'bg-brand-red text-white' : 'bg-gray-100 text-transparent border border-gray-300'}`}>
+                                                            <i className="fa-solid fa-check text-[10px]"></i>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Add to Table Modal - outside panel-container */}
             {addingToTable && menuData && (() => {
                 // Son 7 günün popüler ürünleri — global sipariş logundan (iptal edilenler yok)
@@ -1421,7 +1704,7 @@ export default function Panel() {
                     (entry.items || []).forEach((item: any) => {
                         const key = item.name;
                         if (!itemCounts[key]) itemCounts[key] = { name: item.name, price: item.price || 0, count: 0 };
-                        itemCounts[key].count += item.qty || 1;
+                        itemCounts[key].count += Number(item.qty) || 1;
                     });
                 });
                 const popularItems = Object.values(itemCounts).sort((a, b) => b.count - a.count).slice(0, 20);
@@ -1531,15 +1814,36 @@ export default function Panel() {
                                     const category = menuData[catKey];
                                     let filteredItems: any[] = [];
                                     category.items.forEach((item: any) => {
-                                        if (normalizeText(item.name).includes(normalizeText(adminSearchQuery))) {
-                                            filteredItems.push(item);
+                                        let generatedOptions = [{ suffix: '' }];
+
+                                        if (item.askDurum) {
+                                            generatedOptions = [
+                                                { suffix: '' },
+                                                { suffix: ' Dürüm' }
+                                            ];
                                         }
-                                        if (item.allowOneHalf) {
-                                            const halfName = item.name + ' (1.5 Porsiyon)';
-                                            if (normalizeText(halfName).includes(normalizeText(adminSearchQuery))) {
-                                                filteredItems.push({ ...item, name: halfName, price: (parseFloat(item.price || '0') * 1.5).toString() });
+
+                                        if (item.askSpicy) {
+                                            const spicyVariants = [' (Acılı)', ' (Acısız)'];
+                                            if (generatedOptions.length === 1 && generatedOptions[0].suffix === '') {
+                                                generatedOptions = spicyVariants.map(s => ({ suffix: s }));
+                                            } else {
+                                                let combined: { suffix: string }[] = [];
+                                                for (let base of generatedOptions) {
+                                                    for (let spicy of spicyVariants) {
+                                                        combined.push({ suffix: base.suffix + spicy });
+                                                    }
+                                                }
+                                                generatedOptions = combined;
                                             }
                                         }
+
+                                        generatedOptions.forEach(opt => {
+                                            const finalName = item.name + opt.suffix;
+                                            if (normalizeText(finalName).includes(normalizeText(adminSearchQuery))) {
+                                                filteredItems.push({ ...item, name: finalName, price: item.price, allowOneHalf: item.allowOneHalf });
+                                            }
+                                        });
                                     });
                                     if (filteredItems.length === 0) return null;
 
@@ -1549,38 +1853,76 @@ export default function Panel() {
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             {filteredItems.map((item: any, idx: number) => {
                                                 const cartItem = adminCart.find(c => c.name === item.name);
+                                                const halfName = item.name + ' (1.5 Porsiyon)';
+                                                const halfPrice = (parseFloat(item.price || '0') * 1.5).toString();
+                                                const cartHalfItem = adminCart.find(c => c.name === halfName);
+                                                
                                                 return (
-                                                    <div key={idx} className="flex justify-between items-center bg-gray-50 border border-gray-200 p-3 rounded-lg shadow-sm">
-                                                        <div className="flex-1">
-                                                            <div className="font-bold text-gray-800 text-sm">{item.name}</div>
-                                                            <div className="text-brand-red font-black text-xs">{item.price} TL</div>
+                                                    <div key={idx} className="flex justify-between items-center bg-gray-50 border border-gray-200 p-2.5 rounded-lg shadow-sm">
+                                                        <div className="flex-1 min-w-0 pr-2">
+                                                            <div className="font-bold text-gray-800 text-sm truncate">{item.name}</div>
+                                                            {!item.allowOneHalf && <div className="text-brand-red font-black text-xs mt-0.5">{item.price} TL</div>}
                                                         </div>
-                                                        <div className="flex items-center gap-2 bg-white rounded shadow-sm p-1">
-                                                            <button 
-                                                                onClick={() => {
-                                                                    setAdminCart(prev => {
-                                                                        const existing = prev.find(c => c.name === item.name);
-                                                                        if(existing && existing.qty > 1) {
-                                                                            return prev.map(c => c.name === item.name ? {...c, qty: c.qty - 1} : c);
-                                                                        }
-                                                                        return prev.filter(c => c.name !== item.name);
-                                                                    });
-                                                                }}
-                                                                className="w-7 h-7 flex items-center justify-center bg-gray-100 text-brand-red rounded active:scale-95"
-                                                            ><i className="fa-solid fa-minus text-xs"></i></button>
-                                                            <span className="w-5 text-center font-bold text-gray-800 text-sm">{cartItem ? cartItem.qty : 0}</span>
-                                                            <button 
-                                                                onClick={() => {
-                                                                    setAdminCart(prev => {
-                                                                        const existing = prev.find(c => c.name === item.name);
-                                                                        if(existing) {
-                                                                            return prev.map(c => c.name === item.name ? {...c, qty: c.qty + 1} : c);
-                                                                        }
-                                                                        return [...prev, { name: item.name, price: parseFloat(item.price || '0'), qty: 1 }];
-                                                                    });
-                                                                }}
-                                                                className="w-7 h-7 flex items-center justify-center bg-brand-red text-white rounded active:scale-95"
-                                                            ><i className="fa-solid fa-plus text-xs"></i></button>
+                                                        <div className="flex flex-col gap-1 items-end shrink-0">
+                                                            {/* 1 Porsiyon Kontrolleri */}
+                                                            <div className="flex items-center gap-1.5 bg-white rounded shadow-sm border border-gray-100 p-0.5">
+                                                                {item.allowOneHalf && <span className="text-[10px] font-bold text-gray-500 mr-1 ml-1">{item.price} ₺</span>}
+                                                                <button 
+                                                                    onClick={() => {
+                                                                        setAdminCart(prev => {
+                                                                            const existing = prev.find(c => c.name === item.name);
+                                                                            if(existing && existing.qty > 1) {
+                                                                                return prev.map(c => c.name === item.name ? {...c, qty: c.qty - 1} : c);
+                                                                            }
+                                                                            return prev.filter(c => c.name !== item.name);
+                                                                        });
+                                                                    }}
+                                                                    className="w-6 h-6 flex items-center justify-center bg-gray-100 text-brand-red rounded active:scale-95"
+                                                                ><i className="fa-solid fa-minus text-[10px]"></i></button>
+                                                                <span className="w-4 text-center font-bold text-gray-800 text-xs">{cartItem ? cartItem.qty : 0}</span>
+                                                                <button 
+                                                                    onClick={() => {
+                                                                        setAdminCart(prev => {
+                                                                            const existing = prev.find(c => c.name === item.name);
+                                                                            if(existing) return prev.map(c => c.name === item.name ? {...c, qty: c.qty + 1} : c);
+                                                                            return [...prev, { name: item.name, price: parseFloat(item.price || '0'), qty: 1 }];
+                                                                        });
+                                                                    }}
+                                                                    className="w-6 h-6 flex items-center justify-center bg-brand-red text-white rounded active:scale-95"
+                                                                ><i className="fa-solid fa-plus text-[10px]"></i></button>
+                                                                {item.allowOneHalf && <span className="text-[10px] font-bold text-gray-500 ml-1 mr-1">1 Prs</span>}
+                                                            </div>
+                                                            
+                                                            {/* 1.5 Porsiyon Kontrolleri */}
+                                                            {item.allowOneHalf && (
+                                                                <div className="flex items-center gap-1.5 bg-white rounded shadow-sm border border-gray-100 p-0.5">
+                                                                    <span className="text-[10px] font-bold text-gray-500 mr-1 ml-1">{halfPrice} ₺</span>
+                                                                    <button 
+                                                                        onClick={() => {
+                                                                            setAdminCart(prev => {
+                                                                                const existing = prev.find(c => c.name === halfName);
+                                                                                if(existing && existing.qty > 1) {
+                                                                                    return prev.map(c => c.name === halfName ? {...c, qty: c.qty - 1} : c);
+                                                                                }
+                                                                                return prev.filter(c => c.name !== halfName);
+                                                                            });
+                                                                        }}
+                                                                        className="w-6 h-6 flex items-center justify-center bg-gray-100 text-brand-red rounded active:scale-95"
+                                                                    ><i className="fa-solid fa-minus text-[10px]"></i></button>
+                                                                    <span className="w-4 text-center font-bold text-gray-800 text-xs">{cartHalfItem ? cartHalfItem.qty : 0}</span>
+                                                                    <button 
+                                                                        onClick={() => {
+                                                                            setAdminCart(prev => {
+                                                                                const existing = prev.find(c => c.name === halfName);
+                                                                                if(existing) return prev.map(c => c.name === halfName ? {...c, qty: c.qty + 1} : c);
+                                                                                return [...prev, { name: halfName, price: parseFloat(halfPrice), qty: 1 }];
+                                                                            });
+                                                                        }}
+                                                                        className="w-6 h-6 flex items-center justify-center bg-brand-red text-white rounded active:scale-95"
+                                                                    ><i className="fa-solid fa-plus text-[10px]"></i></button>
+                                                                    <span className="text-[10px] font-bold text-gray-500 ml-1 mr-1">1.5 Prs</span>
+                                                                </div>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 )

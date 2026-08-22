@@ -1,5 +1,6 @@
 import { redis } from '@/lib/redis';
 
+export const runtime = 'edge';
 export default async function Page() {
   let menuData = await redis.get('aspava:menu') as Record<string, any>;
   if (!menuData) menuData = {};

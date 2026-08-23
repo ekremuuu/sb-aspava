@@ -136,31 +136,60 @@ export async function POST(request: Request) {
             }
         } else if (action === 'add_to_table' && tableId && items) {
             if (db.tables[tableId]) {
-                if (typeof db.orderCounter !== 'number') db.orderCounter = 0;
-                db.orderCounter++;
-                const newOrder = {
-                    id: db.orderCounter.toString(),
-                    tableId,
-                    items,
-                    status: 'hazir', // Direct addition by admin implies it's already approved/ready
-                    isManual: true,
-                    source: 'admin',
-                    timestamp: new Date().toISOString()
-                };
-                db.tables[tableId].orders.push(newOrder);
-                db.tables[tableId].lastActivity = Date.now();
+                const now = Date.now();
+                const tableOrders = db.tables[tableId].orders;
+                const lastOrder = tableOrders.length > 0 ? tableOrders[tableOrders.length - 1] : null;
                 
-                const rawLog: any = await redis.get('aspava:orderLog');
-                const orderLog: any[] = Array.isArray(rawLog) ? rawLog : [];
-                orderLog.push({
-                    id: newOrder.id,
-                    tableId: newOrder.tableId,
-                    items: newOrder.items,
-                    timestamp: newOrder.timestamp
-                });
-                const ninetyDaysAgo = Date.now() - (90 * 24 * 60 * 60 * 1000);
-                const cleanedLog = orderLog.filter((e: any) => new Date(e.timestamp).getTime() > ninetyDaysAgo);
-                await redis.set('aspava:orderLog', cleanedLog);
+                // Son 5 dakika içindeyse ve iptal edilmemişse birleştir
+                if (lastOrder && lastOrder.status !== 'iptal' && (now - new Date(lastOrder.timestamp).getTime() < 5 * 60 * 1000)) {
+                    items.forEach((newItem: any) => {
+                        const existingItem = lastOrder.items.find((i: any) => i.name === newItem.name && i.note === newItem.note);
+                        if (existingItem) {
+                            existingItem.qty += newItem.qty;
+                        } else {
+                            lastOrder.items.push(newItem);
+                        }
+                    });
+                    
+                    db.tables[tableId].lastActivity = now;
+                    
+                    // Logu güncelle
+                    const rawLog: any = await redis.get('aspava:orderLog');
+                    if (rawLog && Array.isArray(rawLog)) {
+                        const logEntry = rawLog.find(e => e.id === lastOrder.id);
+                        if (logEntry) {
+                            logEntry.items = lastOrder.items;
+                            await redis.set('aspava:orderLog', rawLog);
+                        }
+                    }
+                } else {
+                    // Yeni sipariş oluştur
+                    if (typeof db.orderCounter !== 'number') db.orderCounter = 0;
+                    db.orderCounter++;
+                    const newOrder = {
+                        id: db.orderCounter.toString(),
+                        tableId,
+                        items,
+                        status: 'hazir',
+                        isManual: true,
+                        source: 'admin',
+                        timestamp: new Date().toISOString()
+                    };
+                    db.tables[tableId].orders.push(newOrder);
+                    db.tables[tableId].lastActivity = now;
+                    
+                    const rawLog: any = await redis.get('aspava:orderLog');
+                    const orderLog: any[] = Array.isArray(rawLog) ? rawLog : [];
+                    orderLog.push({
+                        id: newOrder.id,
+                        tableId: newOrder.tableId,
+                        items: newOrder.items,
+                        timestamp: newOrder.timestamp
+                    });
+                    const ninetyDaysAgo = now - (90 * 24 * 60 * 60 * 1000);
+                    const cleanedLog = orderLog.filter((e: any) => new Date(e.timestamp).getTime() > ninetyDaysAgo);
+                    await redis.set('aspava:orderLog', cleanedLog);
+                }
             }
         } else if (action === 'update_settings' && settings) {
             db.settings = { ...db.settings, ...settings };

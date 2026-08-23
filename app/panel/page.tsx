@@ -1564,11 +1564,11 @@ export default function Panel() {
                                                         {table.orders.length === 0 && <span className="text-sm text-gray-400">Henüz sipariş yok. Menüye bakıyorlar...</span>}
                                                     </div>
                                                     {menuData && (() => {
-                                                        let shortcutItems: {name: string, price: string, cKey: string, iIdx: number}[] = [];
+                                                        let shortcutItems: {name: string, price: string, cKey: string, iIdx: number, image?: string}[] = [];
                                                         Object.keys(menuData).forEach(catKey => {
                                                             menuData[catKey].items.forEach((item: any, iIdx: number) => {
                                                                 if (item.isShortcut) {
-                                                                    shortcutItems.push({name: item.name, price: item.price, cKey: catKey, iIdx});
+                                                                    shortcutItems.push({name: item.name, price: item.price, cKey: catKey, iIdx, image: item.image});
                                                                 }
                                                             });
                                                         });
@@ -1578,20 +1578,26 @@ export default function Panel() {
                                                                     <button
                                                                         key={i}
                                                                         onClick={() => {
-                                                                            handleAction('add_table_item_direct', { tableId, item: { name: sc.name, price: parseFloat(sc.price || '0'), qty: 1 } });
+                                                                            handleAction('add_to_table', { tableId, items: [{ name: sc.name, price: parseFloat(sc.price || '0'), qty: 1, note: '' }] });
                                                                         }}
-                                                                        className="bg-white border border-gray-200 text-gray-700 text-xs font-bold px-2 py-1.5 rounded shadow-sm hover:border-brand-red hover:text-brand-red active:scale-95 transition-all truncate max-w-[120px]"
+                                                                        className="bg-white border border-gray-200 rounded shadow-sm hover:border-brand-red active:scale-95 transition-all overflow-hidden relative flex items-center justify-center shrink-0"
+                                                                        style={{ width: '56px', height: '56px' }}
                                                                         title={sc.name}
                                                                     >
-                                                                        {sc.name}
+                                                                        {sc.image ? (
+                                                                            <img src={sc.image} alt={sc.name} className="w-full h-full object-cover" />
+                                                                        ) : (
+                                                                            <span className="text-[10px] font-bold text-gray-700 leading-tight text-center px-1 line-clamp-3">{sc.name}</span>
+                                                                        )}
                                                                     </button>
                                                                 ))}
                                                                 <button
                                                                     onClick={() => setManagingShortcuts(true)}
-                                                                    className="bg-gray-100 border border-dashed border-gray-300 text-gray-400 text-xs font-bold px-2 py-1.5 rounded hover:bg-gray-200 hover:text-gray-600 active:scale-95 transition-all flex items-center justify-center min-w-[32px]"
+                                                                    className="bg-gray-100 border border-dashed border-gray-300 text-gray-400 font-bold rounded hover:bg-gray-200 hover:text-gray-600 active:scale-95 transition-all flex items-center justify-center shrink-0"
+                                                                    style={{ width: '56px', height: '56px' }}
                                                                     title="Kısayol Düzenle"
                                                                 >
-                                                                    <i className="fa-solid fa-plus"></i>
+                                                                    <i className="fa-solid fa-plus text-lg"></i>
                                                                 </button>
                                                             </div>
                                                         );

@@ -1682,7 +1682,7 @@ export default function Panel() {
                                                         className={`cursor-pointer p-2 rounded-lg border-2 flex items-center justify-between transition-all ${isSelected ? 'border-brand-red bg-red-50/50' : 'border-gray-200 bg-white hover:border-gray-300'}`}
                                                     >
                                                         <div className="flex flex-col min-w-0 pr-2">
-                                                            <span className={`text-xs font-bold truncate ${isSelected ? 'text-brand-red' : 'text-gray-700'}`}>{item.name}</span>
+                                                            <span className={`text-xs font-bold leading-tight ${isSelected ? 'text-brand-red' : 'text-gray-700'}`}>{item.name}</span>
                                                         </div>
                                                         <div className={`w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center ${isSelected ? 'bg-brand-red text-white' : 'bg-gray-100 text-transparent border border-gray-300'}`}>
                                                             <i className="fa-solid fa-check text-[10px]"></i>
@@ -1866,7 +1866,7 @@ export default function Panel() {
                                                 return (
                                                     <div key={idx} className="flex justify-between items-center bg-gray-50 border border-gray-200 p-2.5 rounded-lg shadow-sm">
                                                         <div className="flex-1 min-w-0 pr-2">
-                                                            <div className="font-bold text-gray-800 text-sm truncate">{item.name}</div>
+                                                            <div className="font-bold text-gray-800 text-sm leading-tight">{item.name}</div>
                                                             {!item.allowOneHalf && <div className="text-brand-red font-black text-xs mt-0.5">{item.price} TL</div>}
                                                         </div>
                                                         <div className="flex flex-col gap-1 items-end shrink-0">

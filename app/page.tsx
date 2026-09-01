@@ -1,10 +1,70 @@
-import { redis } from '@/lib/redis';
+﻿import { redis } from '@/lib/redis';
 
 export const runtime = 'edge';
 export default async function Page() {
   let menuData = await redis.get('aspava:menu') as Record<string, any>;
   if (!menuData) menuData = {};
 
+  const rawLog: any = await redis.get('aspava:orderLog');
+  const log = Array.isArray(rawLog) ? rawLog : [];
+  const itemCounts: Record<string, { name: string; desc: string; count: number; category: string; image: string }> = {};
+
+  const mainDishCategories = ['pideler', 'kebaplar', 'kiremitler'];
+  const menuMap: Record<string, any> = {};
+  Object.keys(menuData).forEach(catKey => {
+      if (menuData[catKey].items) menuData[catKey].items.forEach((item: any) => {
+          menuMap[item.name] = { ...item, category: catKey }; });
+  });
+
+  log.forEach((entry: any) => {
+      (entry.items || []).forEach((item: any) => {
+          const menuItem = menuMap[item.name];
+          if (menuItem && mainDishCategories.includes(menuItem.category)) {
+              const key = item.name;
+              if (!itemCounts[key]) itemCounts[key] = { name: item.name, desc: menuItem.desc || '', count: 0, category: menuItem.category, image: menuItem.image || '' };
+              itemCounts[key].count += Number(item.qty) || 1;
+          }
+      });
+  });
+
+  let popularMainDishes = Object.values(itemCounts).sort((a, b) => b.count - a.count).slice(0, 4);
+  
+  if (popularMainDishes.length < 4) {
+      const existingNames = popularMainDishes.map(i => i.name);
+      for (const catKey of mainDishCategories) {
+          if (menuData[catKey] && menuData[catKey].items) {
+              for (const item of menuData[catKey].items) {
+                  if (!existingNames.includes(item.name) && popularMainDishes.length < 4) {
+                      popularMainDishes.push({ name: item.name, desc: item.desc || '', count: 0, category: catKey, image: item.image || '' });
+                      existingNames.push(item.name);
+                  }
+              }
+          }
+      }
+  }
+
+  let popularHtml = popularMainDishes.map((item, index) => `
+      <div class="relative group cursor-pointer" onclick="openModal('orderModal')">
+          <div class="absolute -inset-0.5 bg-gradient-to-r from-brand-gold via-brand-red to-brand-gold rounded-2xl sm:rounded-[2rem] blur opacity-0 group-hover:opacity-100 transition duration-1000 group-hover:duration-200 animate-gradient-xy"></div>
+          <div class="relative bg-white border border-amber-100 rounded-2xl sm:rounded-[2rem] overflow-hidden shadow-lg flex flex-col h-full transform group-hover:-translate-y-1 sm:group-hover:-translate-y-2 transition-all duration-300">
+              <div class="relative h-36 sm:h-64 bg-amber-50/50 overflow-hidden flex items-center justify-center flex-shrink-0 border-b border-amber-50">
+                  <div class="absolute text-amber-200 flex flex-col items-center gap-1 sm:gap-2">
+                      <i class="fa-solid fa-utensils text-xl sm:text-4xl opacity-50"></i>
+                      <span class="font-bold text-[9px] sm:text-xs tracking-widest uppercase opacity-70 text-amber-400">Gizli Lezzet</span>
+                  </div>
+                  ${item.image ? `<img src="${item.image}" alt="${item.name}" class="relative z-10 w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" onerror="this.style.display='none'">` : ''}
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent z-10"></div>
+                  ${item.count > 0 ? `<div class="absolute z-20 top-2 right-2 sm:top-4 sm:right-4 bg-white/90 backdrop-blur-md text-brand-red border border-red-100 text-[9px] sm:text-[10px] font-black px-2 py-1 sm:px-3 sm:py-1.5 rounded-full shadow-md flex items-center gap-1 sm:gap-1.5"><i class="fa-solid fa-crown text-brand-gold"></i> #${index + 1}</div>` : ''}
+              </div>
+              <div class="p-4 sm:p-6 flex-1 flex flex-col items-center justify-center bg-white relative z-20">
+                  <h4 class="text-sm sm:text-xl font-black text-gray-900 text-center group-hover:text-brand-red transition-colors leading-tight mb-2 sm:mb-3">${item.name}</h4>
+                  <div class="flex items-center justify-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-bold text-amber-600 uppercase tracking-widest group-hover:text-brand-red transition-colors">
+                      Sipariş <i class="fa-solid fa-arrow-right-long group-hover:translate-x-1 transition-transform"></i>
+                  </div>
+              </div>
+          </div>
+      </div>
+  `).join('');
   const categoryStyles = [
       { bg: 'bg-yellow-500', icon: 'fa-mug-hot', rot: 'group-hover:rotate-12' },
       { bg: 'bg-orange-400', icon: 'fa-fire-burner', rot: 'group-hover:-rotate-12' },
@@ -273,8 +333,38 @@ export default async function Page() {
 
     <!-- Ev Yapımı Harç Banner (silindi, menü içine taşındı) -->
 
+    <!-- Popüler Lezzetler Section -->
+    <section class="pt-12 sm:pt-20 pb-4 sm:pb-6 bg-gray-50 border-b border-gray-100">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+<!-- Golden Bordered Box containing the stars -->
+            <div class="bg-gradient-to-br from-[#fffdfa] to-[#fff6e5] border-2 sm:border-4 border-amber-200/60 rounded-3xl sm:rounded-[2.5rem] p-4 sm:p-8 md:p-12 shadow-[0_20px_50px_rgba(245,158,11,0.1)] relative overflow-hidden fade-in">
+                <!-- Decorative background elements inside the box -->
+                <div class="absolute inset-0 opacity-40 pointer-events-none">
+                    <div class="absolute top-10 left-10 w-1 h-1 bg-brand-gold rounded-full shadow-[0_0_10px_2px_#fbbf24]"></div>
+                    <div class="absolute top-20 right-20 w-2 h-2 bg-brand-red rounded-full shadow-[0_0_15px_3px_#ef4444] animate-pulse"></div>
+                    <div class="absolute bottom-10 left-1/4 w-1 h-1 bg-brand-gold rounded-full shadow-[0_0_12px_2px_#fbbf24] animate-pulse"></div>
+                    <div class="absolute top-1/2 right-1/3 w-1 h-1 bg-brand-red rounded-full shadow-[0_0_10px_2px_#ef4444]"></div>
+                </div>
+                <div class="absolute -top-20 -right-20 w-64 h-64 bg-brand-gold/10 rounded-full blur-[80px] pointer-events-none"></div>
+                <div class="absolute -bottom-20 -left-20 w-64 h-64 bg-brand-red/5 rounded-full blur-[80px] pointer-events-none"></div>
+
+                <div class="text-center mb-6 sm:mb-10 relative z-10">
+                    <div class="flex justify-center gap-1.5 sm:gap-2 mb-2 sm:mb-3 text-brand-gold text-sm sm:text-lg">
+                        <i class="fa-solid fa-star"></i><i class="fa-solid fa-star text-lg sm:text-2xl -mt-1 sm:-mt-2 drop-shadow-[0_0_10px_rgba(251,191,36,0.5)]"></i><i class="fa-solid fa-star"></i>
+                    </div>
+                    <h4 class="text-gray-900 font-serif font-black text-xl sm:text-3xl">Haftanın Yıldızları</h4>
+                    <div class="w-12 sm:w-16 h-0.5 sm:h-1 bg-gradient-to-r from-transparent via-brand-red to-transparent mx-auto mt-2 sm:mt-3"></div>
+                </div>
+
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 relative z-10">
+                    ${popularHtml}
+                </div>
+            </div>
+        </div>
+    </section>
+
     <!-- Menu Section -->
-    <section id="menu" class="py-8 sm:py-16 bg-brand-light">
+    <section id="menu" class="pt-6 sm:pt-10 pb-8 sm:pb-16 bg-brand-light">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="text-center mb-7 sm:mb-10 fade-in">
                 <h2 class="text-brand-red font-semibold tracking-wider uppercase text-xs sm:text-sm mb-1">Efsane Lezzetler</h2>
@@ -463,3 +553,14 @@ export default async function Page() {
 `}} />
   );
 }
+
+
+
+
+
+
+
+
+
+
+

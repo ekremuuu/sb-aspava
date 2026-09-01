@@ -93,18 +93,8 @@
         }
 
         /* Hero Background with playful pattern */
-        .hero-bg {
-            background-color: #dc2626;
-            background-image: radial-gradient(circle at center, #ef4444 0%, #b91c1c 100%);
-            position: relative;
-        }
-        .hero-bg::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            opacity: 0.1;
-            background-image: url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20 20.5V18H0v-2h20v-2H0v-2h20v-2H0V8h20V6H0V4h20V2H0V0h22v20h2v-2h2v2h2v-2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2h-2v2h2v2H22V20.5H20z' fill='%23ffffff' fill-opacity='1' fill-rule='evenodd'/%3E%3C/svg%3E");
-        }
+        .hero-bg { background-color: #1a1a1a; background-image: linear-gradient(to bottom, rgba(0,0,0,0.4), rgba(0,0,0,0.8)), url('/tas_firin.jpg'); background-size: cover; background-position: center; background-attachment: fixed; position: relative; }
+        
 
         /* Animated Stripes for Ev Yapımı Harç Button */
         .bg-stripes {
@@ -119,3 +109,26 @@
             to { background-position: 0 0; }
         }
     
+
+/* Animated Glowing Border */
+@keyframes gradient-xy {
+    0%, 100% {
+        background-size: 400% 400%;
+        background-position: 0% 0%;
+    }
+    25% {
+        background-size: 400% 400%;
+        background-position: 100% 0%;
+    }
+    50% {
+        background-size: 400% 400%;
+        background-position: 100% 100%;
+    }
+    75% {
+        background-size: 400% 400%;
+        background-position: 0% 100%;
+    }
+}
+.animate-gradient-xy {
+    animation: gradient-xy 3s ease infinite;
+}

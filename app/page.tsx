@@ -5,8 +5,8 @@ export default async function Page() {
   let menuData = await redis.get('aspava:menu') as Record<string, any>;
   if (!menuData) menuData = {};
 
-  const rawLog: any = await redis.get('aspava:orderLog');
-  const log = Array.isArray(rawLog) ? rawLog : [];
+  const rawStats = await redis.hgetall<Record<string, number | string>>('aspava:stats:v1');
+  const stats = rawStats || {};
   const itemCounts: Record<string, { name: string; desc: string; count: number; category: string; image: string }> = {};
 
   const mainDishCategories = ['pideler', 'kebaplar', 'kiremitler'];
@@ -16,15 +16,18 @@ export default async function Page() {
           menuMap[item.name] = { ...item, category: catKey }; });
   });
 
-  log.forEach((entry: any) => {
-      (entry.items || []).forEach((item: any) => {
-          const menuItem = menuMap[item.name];
-          if (menuItem && mainDishCategories.includes(menuItem.category)) {
-              const key = item.name;
-              if (!itemCounts[key]) itemCounts[key] = { name: item.name, desc: menuItem.desc || '', count: 0, category: menuItem.category, image: menuItem.image || '' };
-              itemCounts[key].count += Number(item.qty) || 1;
-          }
-      });
+  // Büyük orderLog yerine küçük stats hash'ini oku (bandwidth dostu).
+  Object.keys(stats).forEach((name) => {
+      const menuItem = menuMap[name];
+      if (menuItem && mainDishCategories.includes(menuItem.category)) {
+          itemCounts[name] = {
+              name,
+              desc: menuItem.desc || '',
+              count: Number(stats[name]) || 0,
+              category: menuItem.category,
+              image: menuItem.image || '',
+          };
+      }
   });
 
   let popularMainDishes = Object.values(itemCounts).sort((a, b) => b.count - a.count).slice(0, 4);

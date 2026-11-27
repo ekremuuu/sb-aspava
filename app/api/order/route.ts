@@ -2,6 +2,7 @@ export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { redis } from '@/lib/redis';
 import { triggerPusherEdge } from '@/lib/pusherEdge';
+import { bumpTableRevisions } from '@/lib/revision';
 
 export async function POST(request: Request) {
     try {
@@ -40,6 +41,15 @@ export async function POST(request: Request) {
         }
 
         await redis.set('aspava:tables', db);
+        await bumpTableRevisions();
+
+        // Popüler ürün istatistiklerini (küçük hash) güncelle.
+        // Büyük orderLog'u okumadan tek tek HINCRBY yapıyoruz.
+        try {
+            await Promise.all(items.map((item: any) =>
+                redis.hincrby('aspava:stats:v1', item.name, Number(item.qty) || 1)
+            ));
+        } catch {}
 
         // Global sipariş loguna ekle (popüler ürün hesabı için)
         const logEntry = {

@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { redis } from '@/lib/redis';
+import { bumpFeedbackRevisions } from '@/lib/revision';
 
 export async function POST(request: Request) {
     try {
@@ -23,6 +24,7 @@ export async function POST(request: Request) {
         if (feedbacks.length > 100) feedbacks.length = 100;
         
         await redis.set('aspava:feedbacks', feedbacks);
+        await bumpFeedbackRevisions();
 
         return NextResponse.json({ success: true });
     } catch (error) {

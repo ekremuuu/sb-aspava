@@ -1,15 +1,28 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { redis, cleanInactiveTables } from '@/lib/redis';
+import { redis, cleanInactiveTablesDetail } from '@/lib/redis';
 import { triggerPusherEdge } from '@/lib/pusherEdge';
+import { getAdminRev, bumpAdminRevision, bumpTableRevisions } from '@/lib/revision';
 
-export async function GET() {
+export async function GET(request: Request) {
     const cookieStore = await cookies();
     const auth = cookieStore.get('admin_auth');
     if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
+        const url = new URL(request.url);
+        const clientRevRaw = url.searchParams.get('rev');
+        let rev = await getAdminRev();
+
+        // İstemci aynı rev'e sahipse büyük payload'ı hiç gönderme.
+        if (clientRevRaw !== null && Number(clientRevRaw) === rev) {
+            return new Response(null, {
+                status: 204,
+                headers: { 'x-admin-rev': String(rev), 'Cache-Control': 'no-store' },
+            });
+        }
+
         let db: any = await redis.get('aspava:tables');
         if (!db) db = { tables: {}, pendingOrders: [], settings: { autoApprove: false } };
         if (!db.pendingOrders) db.pendingOrders = [];
@@ -18,18 +31,23 @@ export async function GET() {
         for (let i = 1; i <= 6; i++) {
             if (!db.tables[i.toString()]) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
         }
-        
-        if (cleanInactiveTables(db)) {
-            await redis.set('aspava:tables', db);
-        }
 
-        const rawLog: any = await redis.get('aspava:orderLog');
-        db.orderLog = Array.isArray(rawLog) ? rawLog : [];
+        // Okuma isteğinde temizliği sadece bellekte uygula, Redis'e YAZMA.
+        // (Yazmak, eşzamanlı "masaya ekle" işlemini ezebilir.)
+        cleanInactiveTablesDetail(db);
 
-        const rawFeedbacks: any = await redis.get('aspava:feedbacks');
-        db.feedbacks = Array.isArray(rawFeedbacks) ? rawFeedbacks : [];
-        
-        return NextResponse.json(db);
+        // NOT: orderLog ve feedbacks artık burada dönmez.
+        // - feedbacks  -> /api/admin/feedbacks
+        // - popülerler -> /api/admin/stats
+        return NextResponse.json({
+            tables: db.tables,
+            pendingOrders: db.pendingOrders,
+            settings: db.settings,
+            orderCounter: db.orderCounter,
+            rev,
+        }, {
+            headers: { 'Cache-Control': 'no-store' },
+        });
     } catch (error) {
         return NextResponse.json({ error: 'Server error' }, { status: 500 });
     }
@@ -50,6 +68,10 @@ export async function POST(request: Request) {
         for (let i = 1; i <= 6; i++) {
             if (!db.tables[i.toString()]) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
         }
+
+        // orderLog erişimi masalar kaydedildikten SONRA yapılır (yazma penceresini kısaltmak için).
+        let logEdit: { orderId: string; items: any } | null = null;
+        let logAppend: any | null = null;
 
         if (action === 'open_table' && tableId) {
             if (db.tables[tableId] && !db.tables[tableId].sessionId) {
@@ -123,15 +145,8 @@ export async function POST(request: Request) {
                 if (to) {
                     to.items = items;
                     db.tables[tableId].lastActivity = Date.now();
-                    
-                    const rawLog: any = await redis.get('aspava:orderLog');
-                    if (rawLog && Array.isArray(rawLog)) {
-                        const logEntry = rawLog.find(e => e.id === orderId);
-                        if (logEntry) {
-                            logEntry.items = items;
-                            await redis.set('aspava:orderLog', rawLog);
-                        }
-                    }
+                    // Log güncellemesi masalar kaydedildikten SONRA yapılır (aşağıda).
+                    logEdit = { orderId, items };
                 }
             }
         } else if (action === 'add_to_table' && tableId && items) {
@@ -143,7 +158,7 @@ export async function POST(request: Request) {
                 // Son 5 dakika içindeyse ve iptal edilmemişse birleştir
                 if (lastOrder && lastOrder.status !== 'iptal' && (now - new Date(lastOrder.timestamp).getTime() < 5 * 60 * 1000)) {
                     items.forEach((newItem: any) => {
-                        const existingItem = lastOrder.items.find((i: any) => i.name === newItem.name && i.note === newItem.note);
+                        const existingItem = lastOrder.items.find((i: any) => i.name === newItem.name && (i.note || '') === (newItem.note || ''));
                         if (existingItem) {
                             existingItem.qty += newItem.qty;
                         } else {
@@ -153,15 +168,8 @@ export async function POST(request: Request) {
                     
                     db.tables[tableId].lastActivity = now;
                     
-                    // Logu güncelle
-                    const rawLog: any = await redis.get('aspava:orderLog');
-                    if (rawLog && Array.isArray(rawLog)) {
-                        const logEntry = rawLog.find(e => e.id === lastOrder.id);
-                        if (logEntry) {
-                            logEntry.items = lastOrder.items;
-                            await redis.set('aspava:orderLog', rawLog);
-                        }
-                    }
+                    // Log güncellemesi masalar kaydedildikten SONRA yapılır (aşağıda).
+                    logEdit = { orderId: lastOrder.id, items: lastOrder.items };
                 } else {
                     // Yeni sipariş oluştur
                     if (typeof db.orderCounter !== 'number') db.orderCounter = 0;
@@ -177,19 +185,16 @@ export async function POST(request: Request) {
                     };
                     db.tables[tableId].orders.push(newOrder);
                     db.tables[tableId].lastActivity = now;
-                    
-                    const rawLog: any = await redis.get('aspava:orderLog');
-                    const orderLog: any[] = Array.isArray(rawLog) ? rawLog : [];
-                    orderLog.push({
-                        id: newOrder.id,
-                        tableId: newOrder.tableId,
-                        items: newOrder.items,
-                        timestamp: newOrder.timestamp
-                    });
-                    const ninetyDaysAgo = now - (90 * 24 * 60 * 60 * 1000);
-                    const cleanedLog = orderLog.filter((e: any) => new Date(e.timestamp).getTime() > ninetyDaysAgo);
-                    await redis.set('aspava:orderLog', cleanedLog);
+                    // Log'a eklenecek kayıt (masalar kaydedildikten sonra).
+                    logAppend = { id: newOrder.id, tableId: newOrder.tableId, items: newOrder.items, timestamp: newOrder.timestamp };
                 }
+
+                // Popüler ürün istatistiklerini (küçük hash) güncelle
+                try {
+                    await Promise.all(items.map((item: any) =>
+                        redis.hincrby('aspava:stats:v1', item.name, Number(item.qty) || 1)
+                    ));
+                } catch {}
             }
         } else if (action === 'update_settings' && settings) {
             db.settings = { ...db.settings, ...settings };
@@ -211,6 +216,31 @@ export async function POST(request: Request) {
         }
 
         await redis.set('aspava:tables', db);
+
+        // Masalar artık güvende. orderLog güncellemelerini şimdi yap.
+        if (logEdit || logAppend) {
+            try {
+                const rawLog: any = await redis.get('aspava:orderLog');
+                const orderLog: any[] = Array.isArray(rawLog) ? rawLog : [];
+                if (logEdit) {
+                    const entry = orderLog.find(e => e.id === logEdit!.orderId);
+                    if (entry) entry.items = logEdit.items;
+                }
+                if (logAppend) {
+                    orderLog.push(logAppend);
+                }
+                const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
+                const cleanedLog = orderLog.filter((e: any) => new Date(e.timestamp).getTime() > ninetyDaysAgo);
+                await redis.set('aspava:orderLog', cleanedLog);
+            } catch {}
+        }
+
+        // Sadece ayarlar değiştiyse masa verisi değişmedi; aksi halde QR istemcilerini de uyar.
+        if (action === 'update_settings') {
+            await bumpAdminRevision();
+        } else {
+            await bumpTableRevisions();
+        }
 
         // Notify clients about table updates via Pusher
         if (action !== 'update_settings') {

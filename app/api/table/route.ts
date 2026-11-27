@@ -1,7 +1,8 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { redis, cleanInactiveTables } from '@/lib/redis';
+import { redis, cleanInactiveTablesDetail } from '@/lib/redis';
 import { triggerPusherEdge } from '@/lib/pusherEdge';
+import { getTablesRev, bumpTableRevisions } from '@/lib/revision';
 
 function generateUUID() {
     return Math.random().toString(36).substr(2, 9) + Math.floor(Date.now() / 3).toString(36);
@@ -9,7 +10,18 @@ function generateUUID() {
 
 export async function POST(request: Request) {
     try {
-        const { tableId, sessionId, urlSessionId, locationVerified, pinCode } = await request.json();
+        const { tableId, sessionId, urlSessionId, locationVerified, pinCode, rev } = await request.json();
+
+        // Versiyon kontrolü: istemci zaten güncelse büyük veriyi gönderme.
+        // rev yoksa (ilk yükleme) her zaman tam veri döneriz.
+        let currentRev = await getTablesRev();
+        if (rev !== undefined && rev !== null && Number(rev) === currentRev) {
+            return new Response(null, {
+                status: 204,
+                headers: { 'x-tables-rev': String(currentRev), 'Cache-Control': 'no-store' },
+            });
+        }
+
         let db: any = await redis.get('aspava:tables');
         
         if (!db || !db.tables) {
@@ -17,13 +29,28 @@ export async function POST(request: Request) {
             for(let i=1; i<=10; i++) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
         }
         
-        let dbChanged = cleanInactiveTables(db);
+        // ÖNEMLİ: Burada sadece bellekte temizlik yapıyoruz.
+        // Okuma amaçlı dallarda sonucu Redis'e YAZMIYORUZ; aksi halde aynı anda
+        // yapılan "masaya sipariş ekle" yazmasının üzerine eski veri yazılır.
+        cleanInactiveTablesDetail(db);
+
+        const respond = async (payload: any, status = 200) => {
+            return NextResponse.json({ ...payload, rev: currentRev }, {
+                status,
+                headers: { 'Cache-Control': 'no-store' },
+            });
+        };
+
+        // Veriyi kalıcılaştır + revision'ı artır (yalnızca gerçek mutasyonlarda).
+        const persist = async () => {
+            await redis.set('aspava:tables', db);
+            currentRev = await bumpTableRevisions();
+        };
 
         if (!tableId) {
             const targetSession = urlSessionId || sessionId;
             if (!targetSession) {
-                if (dbChanged) await redis.set('aspava:tables', db);
-                return NextResponse.json({ error: 'Geçersiz oturum.' }, { status: 400 });
+                return respond({ error: 'Geçersiz oturum.' }, 400);
             }
             let foundTableId = null;
             for (const tId in db.tables) {
@@ -35,28 +62,24 @@ export async function POST(request: Request) {
             if (foundTableId) {
                 // Eğer kişinin cookie'si session ile aynıysa (zaten önceden doğrulanmış sahibi)
                 if (sessionId === targetSession) {
-                    if (dbChanged) await redis.set('aspava:tables', db);
-                    return NextResponse.json({ 
-                        success: true, 
+                    return respond({
+                        success: true,
                         tableId: foundTableId,
-                        joinedSessionId: targetSession, 
+                        joinedSessionId: targetSession,
                         orders: db.tables[foundTableId].orders,
                         isOwner: true
                     });
                 }
                 
                 // Eğer kişi linkten geliyorsa ve sahibi değilse (Sadece İnceleme modu)
-                if (dbChanged) await redis.set('aspava:tables', db);
-                return NextResponse.json({ success: true, tableId: foundTableId, orders: db.tables[foundTableId].orders, isOwner: false });
+                return respond({ success: true, tableId: foundTableId, orders: db.tables[foundTableId].orders, isOwner: false });
             } else {
-                if (dbChanged) await redis.set('aspava:tables', db);
-                return NextResponse.json({ error: 'Bu oturum kapatılmış veya geçersiz.' }, { status: 404 });
+                return respond({ error: 'Bu oturum kapatılmış veya geçersiz.' }, 404);
             }
         }
 
         if (!db.tables[tableId]) {
-            if (dbChanged) await redis.set('aspava:tables', db);
-            return NextResponse.json({ error: 'Masa bulunamadı' }, { status: 404 });
+            return respond({ error: 'Masa bulunamadı' }, 404);
         }
 
         // Masa taşındıysa (eski masadan istek geliyorsa ama session başka masadaysa)
@@ -69,9 +92,8 @@ export async function POST(request: Request) {
                 }
             }
             if (movedToTableId) {
-                if (dbChanged) await redis.set('aspava:tables', db);
-                return NextResponse.json({ 
-                    success: true, 
+                return respond({
+                    success: true,
                     tableId: movedToTableId,
                     tableMoved: movedToTableId,
                     joinedSessionId: sessionId,
@@ -87,23 +109,21 @@ export async function POST(request: Request) {
             db.tables[tableId].sessionId = newSession;
             db.tables[tableId].orders = [];
             db.tables[tableId].lastActivity = Date.now();
-            await redis.set('aspava:tables', db);
+            await persist();
             
             // Masaya ilk giris yapildi, admini bilgilendir
             await triggerPusherEdge('admin-channel', 'refresh-admin', { action: 'table_opened', tableId });
 
-            return NextResponse.json({ success: true, tableId, joinedSessionId: newSession, orders: [], isOwner: true });
+            return respond({ success: true, tableId, joinedSessionId: newSession, orders: [], isOwner: true });
         }
 
         // Eğer masa doluysa ve gelen kişinin çerezi (cookie) eşleşiyorsa (Masa sahibi)
         if (db.tables[tableId].sessionId === sessionId) {
-            if (dbChanged) await redis.set('aspava:tables', db);
-            return NextResponse.json({ success: true, tableId, joinedSessionId: db.tables[tableId].sessionId, orders: db.tables[tableId].orders, isOwner: true });
+            return respond({ success: true, tableId, joinedSessionId: db.tables[tableId].sessionId, orders: db.tables[tableId].orders, isOwner: true });
         }
 
-        // Eğer masa doluysa ama gelen kişinin çerezi farklıysa/yoksa (Sadece inceleme modu)
-        if (dbChanged) await redis.set('aspava:tables', db);
-        return NextResponse.json({ success: true, tableId, orders: db.tables[tableId].orders, isOwner: false });
+        // Eğer masa doluysa ama gelen kişinin cookie'si farklıysa/yoksa (Sadece inceleme modu)
+        return respond({ success: true, tableId, orders: db.tables[tableId].orders, isOwner: false });
 
     } catch (error) {
         return NextResponse.json({ error: 'Server error' }, { status: 500 });

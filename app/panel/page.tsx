@@ -41,6 +41,15 @@ export default function Panel() {
     const initialLoadRef = useRef(true);
     const prevOrdersRef = useRef<Set<string>>(new Set());
 
+    // Bandwidth optimizasyonu: son bilinen rev + eşzamanlı istek koruması + debounce
+    const adminRevRef = useRef<number | null>(null);
+    const adminInFlightRef = useRef(false);
+    const adminDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const settingsRef = useRef<any>(null);
+    const adminFailCountRef = useRef(0);
+    const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
+    const [addingToTableBusy, setAddingToTableBusy] = useState(false);
+
     // QZ Tray states
     const [qzStatus, setQzStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected');
     const [qzErrorMsg, setQzErrorMsg] = useState<string>('');
@@ -162,21 +171,86 @@ export default function Panel() {
             .then(data => {
                 if (data) {
                     setMenuData(data);
-                    setMenuLoading(false);
                 }
             })
-            .catch(() => setMenuLoading(false));
+            .catch(() => {})
+            .finally(() => setMenuLoading(false));
     };
 
-    const fetchAdminData = () => {
-        fetch('/api/admin')
-            .then(res => {
-                if (!res.ok) return;
-                return res.json();
-            })
-            .then(data => { if (data) setAdminData(data); })
-            .catch(() => {});
+    const fetchAdminData = async (force = false): Promise<any | null> => {
+        if (adminInFlightRef.current) {
+            // Eşzamanlı istek varsa bu güncelleme kaybolmasın: bir sonraki tura planla.
+            scheduleAdminRefresh();
+            return null;
+        }
+        adminInFlightRef.current = true;
+        try {
+            const revParam = !force && adminRevRef.current !== null ? `?rev=${adminRevRef.current}` : '';
+            const res = await fetch(`/api/admin${revParam}`, { cache: 'no-store' });
+
+            // Oturum geçersiz: login ekranına dön (sonsuz spinner'a düşme).
+            if (res.status === 401) {
+                setIsAuthenticated(false);
+                return null;
+            }
+            // Değişiklik yok: büyük payload gelmedi, state'e dokunma.
+            if (res.status === 204) {
+                setAdminLoadError(null);
+                adminFailCountRef.current = 0;
+                return {};
+            }
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+
+            const data = await res.json();
+            if (typeof data.rev === 'number') adminRevRef.current = data.rev;
+            if (data.settings) settingsRef.current = data.settings;
+            setAdminData((prev: any) => ({ ...(prev || {}), ...data }));
+            setAdminLoadError(null);
+            adminFailCountRef.current = 0;
+            return data;
+        } catch {
+            adminFailCountRef.current += 1;
+            if (adminFailCountRef.current >= 2) {
+                setAdminLoadError('Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.');
+            }
+            return null;
+        } finally {
+            adminInFlightRef.current = false;
+        }
     };
+
+    const scheduleAdminRefresh = () => {
+        if (adminDebounceRef.current) clearTimeout(adminDebounceRef.current);
+        adminDebounceRef.current = setTimeout(() => { fetchAdminData(); }, 400);
+    };
+
+    // Feedback ve popüler ürün verisi artık ana /api/admin yanıtında gelmiyor.
+    // Sadece ilgili sekme/modal açılınca yüklenir.
+    const fetchFeedbacks = async () => {
+        try {
+            const res = await fetch('/api/admin/feedbacks');
+            if (!res.ok) return;
+            const data = await res.json();
+            setAdminData((prev: any) => prev ? { ...prev, feedbacks: Array.isArray(data.feedbacks) ? data.feedbacks : [] } : prev);
+        } catch {}
+    };
+
+    const fetchOrderStats = async () => {
+        try {
+            const res = await fetch('/api/admin/stats');
+            if (!res.ok) return;
+            const data = await res.json();
+            setAdminData((prev: any) => prev ? { ...prev, stats: data.counts || {} } : prev);
+        } catch {}
+    };
+
+    useEffect(() => {
+        if (addingToTable) fetchOrderStats();
+    }, [addingToTable]);
+
+    useEffect(() => {
+        if (activeTab === 'feedbacks') fetchFeedbacks();
+    }, [activeTab]);
 
     // QZ Tray: Load script and auto-connect
     useEffect(() => {
@@ -358,7 +432,17 @@ export default function Panel() {
     useEffect(() => {
         if (isAuthenticated) {
             fetchMenu();
-            fetchAdminData();
+
+            let cancelled = false;
+            // İlk yükleme: ağ hatasında sonsuz spinner yerine birkaç kez dene.
+            const loadInitial = async (attempt = 0) => {
+                const data = await fetchAdminData(attempt > 0);
+                if (cancelled) return;
+                if (!data && attempt < 4) {
+                    setTimeout(() => loadInitial(attempt + 1), 700 * (attempt + 1));
+                }
+            };
+            loadInitial();
             
             // Pusher WebSocket Entegrasyonu
             const pusher = new Pusher('3e97c3f16351fdefca9e', {
@@ -366,26 +450,30 @@ export default function Panel() {
             });
 
             const channel = pusher.subscribe('admin-channel');
-            channel.bind('new-order', function(data: any) {
-                fetch('/api/admin')
-                    .then(res => res.json())
-                    .then(db => {
-                        setAdminData(db);
-                        // Eğer canlı sunucu main branch'ta kaldıysa, gelen siparişleri bekleyende (pending)
-                        // tutacaktır. Biz front-end'den otomatik onaylamak zorundayız.
-                        if (db.settings?.autoApprove && data?.orderId) {
-                            fetch('/api/admin', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ action: 'approve_order', orderId: data.orderId })
-                            }).then(() => fetchAdminData());
-                        }
+            channel.bind('new-order', async function(data: any) {
+                // Yeni siparişte tam veri çek (nadir olduğu için kabul edilebilir).
+                let db = await fetchAdminData(true);
+                // Eşzamanlı bir poll yüzünden fetch atlandıysa kısa bekleyip tekrar dene.
+                if (!db) {
+                    await new Promise(r => setTimeout(r, 600));
+                    db = await fetchAdminData(true);
+                }
+                // Canlı sunucu main branch'ta kaldıysa siparişler bekleyende kalır;
+                // autoApprove açıksa front-end'den onayla.
+                const autoApprove = (db?.settings ?? settingsRef.current)?.autoApprove;
+                if (autoApprove && data?.orderId) {
+                    await fetch('/api/admin', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'approve_order', orderId: data.orderId })
                     });
+                    await fetchAdminData(true);
+                }
             });
 
-            // 'refresh-admin' kanalini dinleyip listeyi guncelle
+            // 'refresh-admin' kanalini dinleyip listeyi guncelle (debounce'lu)
             channel.bind('refresh-admin', function() {
-                fetchAdminData();
+                scheduleAdminRefresh();
             });
 
             // Check saved theme
@@ -396,13 +484,24 @@ export default function Panel() {
                 setVolume(parseFloat(localStorage.getItem('volume')!));
             }
             
-            // Pusher Edge Runtime'da tetiklenmezse diye 3 saniyede bir manuel kontrol edelim (Polling)
+            // Pusher tetiklemesi sessizce başarısız olabildiği için yedek yoklamayı
+            // her durumda çalıştırıyoruz. Rev kontrollü olduğundan değişiklik yoksa
+            // sadece minik bir 204 döner.
             const fallbackInterval = setInterval(() => {
+                if (document.hidden) return;
                 fetchAdminData();
-            }, 3000);
+            }, 20000);
+
+            const onVisibilityChange = () => {
+                if (!document.hidden) fetchAdminData();
+            };
+            document.addEventListener('visibilitychange', onVisibilityChange);
 
             return () => {
+                cancelled = true;
                 clearInterval(fallbackInterval);
+                document.removeEventListener('visibilitychange', onVisibilityChange);
+                if (adminDebounceRef.current) clearTimeout(adminDebounceRef.current);
                 pusher.unsubscribe('admin-channel');
             };
         }
@@ -583,21 +682,27 @@ export default function Panel() {
         setTimeout(() => setMessage(''), 3000);
     };
 
-    const handleAction = async (action: string, data: any) => {
+    const handleAction = async (action: string, data: any): Promise<boolean> => {
         try {
             const res = await fetch('/api/admin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action, ...data })
             });
-            const json = await res.json();
-            if (json.error) {
-                alert(json.error);
+            const json = await res.json().catch(() => ({} as any));
+            if (!res.ok || json?.error) {
+                alert(json?.error || 'İşlem kaydedilemedi. Lütfen tekrar deneyin.');
+                // Veriyi yine de tazele (başka bir sekme değiştirmiş olabilir).
+                await fetchAdminData(true);
+                return false;
             }
+            await fetchAdminData(true);
+            return true;
         } catch (e) {
             console.error('handleAction error:', e);
+            alert('Bağlantı hatası. İşlem kaydedilemedi.');
+            return false;
         }
-        fetchAdminData();
     };
 
     const connectSerialPort = async () => {
@@ -812,7 +917,26 @@ export default function Panel() {
         );
     }
 
-    if (menuLoading || !adminData) return <div className="text-center text-xl flex items-center justify-center h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-red"></div></div>;
+    if (menuLoading || !adminData) {
+        return (
+            <div className="text-center text-xl flex flex-col items-center justify-center h-screen gap-4 px-6">
+                {adminLoadError ? (
+                    <>
+                        <i className="fa-solid fa-triangle-exclamation text-4xl text-brand-red"></i>
+                        <p className="text-gray-700 font-bold max-w-md">{adminLoadError}</p>
+                        <button
+                            onClick={() => { setAdminLoadError(null); adminFailCountRef.current = 0; fetchAdminData(true); }}
+                            className="bg-brand-red text-white font-bold px-6 py-3 rounded-xl shadow-md hover:bg-brand-dark transition-colors"
+                        >
+                            Tekrar Dene
+                        </button>
+                    </>
+                ) : (
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-red"></div>
+                )}
+            </div>
+        );
+    }
 
     return (
         <div className={`min-h-screen py-2 px-4 transition-colors duration-300 ${darkMode ? 'midnight-dark' : 'bg-gray-50'}`}>
@@ -1701,19 +1825,24 @@ export default function Panel() {
 
             {/* Add to Table Modal - outside panel-container */}
             {addingToTable && menuData && (() => {
-                // Son 7 günün popüler ürünleri — global sipariş logundan (iptal edilenler yok)
-                const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-                const itemCounts: Record<string, { name: string; price: number; count: number }> = {};
-                const log: any[] = Array.isArray(adminData?.orderLog) ? adminData.orderLog : [];
-                log.forEach((entry: any) => {
-                    if (!entry.timestamp || new Date(entry.timestamp).getTime() < sevenDaysAgo) return;
-                    (entry.items || []).forEach((item: any) => {
-                        const key = item.name;
-                        if (!itemCounts[key]) itemCounts[key] = { name: item.name, price: item.price || 0, count: 0 };
-                        itemCounts[key].count += Number(item.qty) || 1;
-                    });
-                });
-                const popularItems = Object.values(itemCounts).sort((a, b) => b.count - a.count).slice(0, 20);
+                // Popüler ürünler artık büyük orderLog yerine küçük stats hash'inden gelir.
+                const stats: Record<string, number | string> = adminData?.stats || {};
+                const findPrice = (name: string) => {
+                    let fallback = 0;
+                    for (const catKey of Object.keys(menuData)) {
+                        const cat = menuData[catKey];
+                        if (!cat?.items) continue;
+                        for (const mi of cat.items) {
+                            if (mi.name === name) return Number(mi.price) || 0;
+                            if (name.startsWith(mi.name)) fallback = fallback || Number(mi.price) || 0;
+                        }
+                    }
+                    return fallback;
+                };
+                const popularItems = Object.entries(stats)
+                    .map(([name, count]) => ({ name, price: findPrice(name), count: Number(count) || 0 }))
+                    .sort((a, b) => b.count - a.count)
+                    .slice(0, 20);
 
                 return (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
@@ -1945,18 +2074,22 @@ export default function Panel() {
                                 <span className="text-2xl font-black text-brand-red">{adminCart.reduce((s, c) => s + (c.price * c.qty), 0).toFixed(2)} TL</span>
                             </div>
                             <button 
-                                onClick={() => {
-                                    if(adminCart.length > 0) {
-                                        handleAction('add_to_table', { tableId: addingToTable, items: adminCart });
+                                onClick={async () => {
+                                    if (adminCart.length === 0 || addingToTableBusy) return;
+                                    setAddingToTableBusy(true);
+                                    const ok = await handleAction('add_to_table', { tableId: addingToTable, items: adminCart });
+                                    setAddingToTableBusy(false);
+                                    // SADECE başarılıysa kapat ve sepeti temizle.
+                                    if (ok) {
                                         setAddingToTable(null);
                                         setAdminCart([]);
                                         setAdminSearchQuery('');
                                     }
                                 }}
-                                disabled={adminCart.length === 0}
+                                disabled={adminCart.length === 0 || addingToTableBusy}
                                 className="w-full bg-brand-red text-white font-bold py-3 rounded-xl shadow-md hover:bg-brand-dark transition-colors disabled:opacity-50"
                             >
-                                Masaya Ekle
+                                {addingToTableBusy ? 'Ekleniyor...' : 'Masaya Ekle'}
                             </button>
                         </div>
                     </div>

@@ -5,19 +5,27 @@ export const redis = new Redis({
   token: process.env.UPSTASH_REDIS_REST_TOKEN || '',
 });
 
-export const cleanInactiveTables = (db: any) => {
-    if (!db || !db.tables) return false;
+/**
+ * Pasif masaları temizler.
+ * NOT: `changed` true olsa bile bu fonksiyon SADECE bellek üzerinde değişiklik yapar.
+ * Okuma amaçlı isteklerde (polling) sonucu Redis'e yazmak, aynı anda yapılan
+ * "masaya sipariş ekle" gibi yazmaların üzerine eski veriyi yazar (lost update).
+ * Bu yüzden temizlik sonucunu yalnızca gerçek bir mutasyonla birlikte kaydedin.
+ */
+export const cleanInactiveTablesDetail = (db: any) => {
+    if (!db || !db.tables) return { changed: false, closed: false, initialized: false };
     const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
     const now = Date.now();
-    let changed = false;
-    
+    let closed = false;
+    let initialized = false;
+
     for (const tId in db.tables) {
         const table = db.tables[tId];
         if (table.sessionId) {
             if (!table.lastActivity) {
                 // Mevcut masaların kapanmaması için şu anki zamanı ata
                 table.lastActivity = now;
-                changed = true;
+                initialized = true;
             } else if (now - table.lastActivity > TWO_HOURS_MS) {
                 table.sessionId = null;
                 table.orders = [];
@@ -25,9 +33,11 @@ export const cleanInactiveTables = (db: any) => {
                 if (db.pendingOrders) {
                     db.pendingOrders = db.pendingOrders.filter((o: any) => o.tableId !== tId);
                 }
-                changed = true;
+                closed = true;
             }
         }
     }
-    return changed;
+    return { changed: closed || initialized, closed, initialized };
 };
+
+export const cleanInactiveTables = (db: any) => cleanInactiveTablesDetail(db).changed;

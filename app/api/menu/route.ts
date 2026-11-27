@@ -1,5 +1,5 @@
 export const runtime = 'edge';
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { redis } from '@/lib/redis';
@@ -8,7 +8,12 @@ export async function GET() {
     try {
         let menuData = await redis.get('aspava:menu');
         if (!menuData) menuData = {}; // Varsayılan boş veya seed data kullanabiliriz
-        return NextResponse.json(menuData);
+        // Menü nadiren değişir: CDN/tarayıcı cache'i ile Redis okumalarını azalt.
+        return NextResponse.json(menuData, {
+            headers: {
+                'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+            },
+        });
     } catch (error) {
         return NextResponse.json({ error: 'Failed to read menu data' }, { status: 500 });
     }

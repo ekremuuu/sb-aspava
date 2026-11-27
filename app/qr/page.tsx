@@ -12,6 +12,13 @@ const categoryConfig: Record<string, { id: string, color: string, icon: string }
     icecekler: { id: 'icecekler', color: 'bg-sky-400', icon: 'fa-bottle-water' }
 };
 
+const readCookie = (name: string) => {
+    const value = `; ${document.cookie}`;
+    const parts = value.split(`; ${name}=`);
+    if (parts.length === 2) return parts.pop()?.split(';').shift() || null;
+    return null;
+};
+
 export default function QRMenu() {
     const [menuData, setMenuData] = useState<any>(null);
     const [tableId, setTableId] = useState<string | null>(null);
@@ -36,16 +43,30 @@ export default function QRMenu() {
 
     // Order success + feedback modal
     const [orderSuccessModal, setOrderSuccessModal] = useState(false);
+
+    // Bandwidth optimizasyonu: son bilinen veri versiyonu + eşzamanlı istek koruması
+    const revRef = useRef<number | null>(null);
+    const inFlightRef = useRef(false);
+    const pollDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const tableIdRef = useRef<string | null>(null);
     
     // API'den durumu kontrol eden fonksiyon
-    const checkTableSession = (tId: string | null, sId: string | null, urlSession: string | null = null) => {
-        fetch('/api/table', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tableId: tId, sessionId: sId, urlSessionId: urlSession })
-        })
-        .then(res => res.json())
-        .then(data => {
+    const checkTableSession = async (tId: string | null, sId: string | null, urlSession: string | null = null) => {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
+        try {
+            const res = await fetch('/api/table', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tableId: tId, sessionId: sId, urlSessionId: urlSession, rev: revRef.current ?? undefined })
+            });
+
+            // Değişiklik yok: büyük payload gelmedi, state'e dokunma.
+            if (res.status === 204) return;
+
+            const data = await res.json();
+            if (typeof data.rev === 'number') revRef.current = data.rev;
+
             if (data.error) {
                 if (data.error === 'Bu oturum kapatılmış veya geçersiz.' && !errorMsg) {
                     setShowFeedback(true);
@@ -73,6 +94,7 @@ export default function QRMenu() {
                 }
 
                 if (data.tableId) {
+                    tableIdRef.current = data.tableId;
                     setTableId(data.tableId);
                 }
 
@@ -81,16 +103,33 @@ export default function QRMenu() {
                 }
                 setHasCheckedSession(true);
             }
-        })
-        .catch(() => setErrorMsg("Sunucuya bağlanılamadı."));
+        } catch {
+            setErrorMsg("Sunucuya bağlanılamadı.");
+        } finally {
+            inFlightRef.current = false;
+        }
+    };
+
+    const scheduleSessionCheck = () => {
+        if (pollDebounceRef.current) clearTimeout(pollDebounceRef.current);
+        pollDebounceRef.current = setTimeout(() => {
+            const currentT = new URLSearchParams(window.location.search).get('masa');
+            const currentS = new URLSearchParams(window.location.search).get('s') || readCookie('aspava_session');
+            if (currentT || currentS) {
+                checkTableSession(currentT, currentS, currentS);
+            }
+        }, 400);
     };
 
     useEffect(() => {
         // İlk yüklemede menüyü çek
         fetch('/api/menu')
-            .then(res => res.json())
+            .then(res => {
+                if (!res.ok) throw new Error('menu ' + res.status);
+                return res.json();
+            })
             .then(data => setMenuData(data))
-            .catch(err => console.error(err));
+            .catch(() => setErrorMsg("Menü yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin."));
 
         // Validate table session
         const searchParams = new URLSearchParams(window.location.search);
@@ -105,13 +144,7 @@ export default function QRMenu() {
         if (t) setTableId(t);
 
         // Get session from cookie if it exists
-        const getCookie = (name: string) => {
-            const value = `; ${document.cookie}`;
-            const parts = value.split(`; ${name}=`);
-            if (parts.length === 2) return parts.pop()?.split(';').shift();
-            return null;
-        };
-        const localSession = getCookie('aspava_session');
+        const localSession = readCookie('aspava_session');
 
         // İlk yükleme (masa varsa masa id'si ile, yoksa null göndererek sadece session id ile kontrol et)
         checkTableSession(t || null, localSession, s);
@@ -124,25 +157,31 @@ export default function QRMenu() {
         const channel = pusher.subscribe('qr-channel');
         channel.bind('update-table', function(data: any) {
             const currentT = new URLSearchParams(window.location.search).get('masa');
-            const currentS = new URLSearchParams(window.location.search).get('s') || getCookie('aspava_session');
             
-            // Sadece bu masayla ilgili bir güncelleme ise tabloyu yenile
-            if (data.tableId === currentT || data.sessionId === currentS) {
-                checkTableSession(currentT, currentS, currentS);
+            // Sadece bu masayla ilgili bir güncelleme ise tabloyu yenile.
+            // URL'de masa query'si kaldırılmış olabileceği için state'teki tableId'yi de kullan.
+            if (data.tableId && (data.tableId === currentT || data.tableId === tableIdRef.current)) {
+                scheduleSessionCheck();
             }
         });
 
-        // Pusher Edge Runtime'da tetiklenmezse diye 3 saniyede bir manuel kontrol edelim (Polling)
-        const fallbackInterval = setInterval(() => {
-            const currentT = new URLSearchParams(window.location.search).get('masa');
-            const currentS = new URLSearchParams(window.location.search).get('s') || getCookie('aspava_session');
-            if (currentT || currentS) {
-                checkTableSession(currentT, currentS, currentS);
-            }
-        }, 3000);
+            // Pusher tetiklemesi sessizce başarısız olabildiği için yedek yoklamayı
+            // her durumda çalıştırıyoruz. Rev kontrollü olduğundan değişiklik yoksa
+            // sadece minik bir 204 döner (bandwidth maliyeti çok düşük).
+            const fallbackInterval = setInterval(() => {
+                if (typeof document !== 'undefined' && document.hidden) return;
+                scheduleSessionCheck();
+            }, 25000);
+
+        const onVisibilityChange = () => {
+            if (!document.hidden) scheduleSessionCheck();
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
 
         return () => {
             clearInterval(fallbackInterval);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            if (pollDebounceRef.current) clearTimeout(pollDebounceRef.current);
             pusher.unsubscribe('qr-channel');
         };
     }, []);

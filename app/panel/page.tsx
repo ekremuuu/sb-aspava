@@ -1780,8 +1780,8 @@ export default function Panel() {
         return (
             <div className="min-h-screen bg-brand-light flex items-center justify-center p-4">
                 <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border-t-4 border-brand-red">
-                    <a href="/" className="inline-block hover:scale-105 transition-transform">
-                        <h1 className="text-4xl font-logo text-center text-brand-red mb-6 tracking-wide" style={{ textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 2px 2px 0 #000', letterSpacing: '1px' }}>SB Aspava Panel</h1>
+                    <a href="/" className="block w-full text-center hover:scale-105 transition-transform">
+                        <h1 className="text-3xl sm:text-4xl font-logo text-center text-brand-red mb-6 tracking-wide" style={{ textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 2px 2px 0 #000', letterSpacing: '1px' }}>SB Aspava Panel</h1>
                     </a>
                     <form onSubmit={handleLogin} className="space-y-4">
                         <div>
@@ -1826,17 +1826,17 @@ export default function Panel() {
     }
 
     return (
-        <div className={`min-h-screen py-0 sm:py-2 px-0 sm:px-4 transition-colors duration-300 ${darkMode ? 'midnight-dark' : 'bg-gray-50'}`}>
+        <div className={`min-h-screen overflow-x-hidden py-0 sm:py-2 px-0 sm:px-4 transition-colors duration-300 ${darkMode ? 'midnight-dark' : 'bg-gray-50'}`}>
             <div className="max-w-7xl mx-auto panel-container rounded-none sm:rounded-2xl shadow-sm border-0 sm:border p-3 sm:p-6 md:p-8 transition-colors duration-300">
                 
                 <div className="mb-5 lg:mb-7 border-b pb-4 space-y-3.5 panel-header">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <a href="/" className="inline-block hover:scale-105 transition-transform shrink-0">
-                            <h1 className="text-3xl sm:text-4xl font-logo text-brand-red tracking-wide whitespace-nowrap" style={{ textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 2px 2px 0 #000', letterSpacing: '1px' }}>SB Aspava Panel</h1>
+                            <h1 className="text-2xl sm:text-4xl font-logo text-brand-red tracking-wide whitespace-nowrap" style={{ textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 2px 2px 0 #000', letterSpacing: '1px' }}>SB Aspava Panel</h1>
                         </a>
-                        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                            <div onClick={() => void unlockAudio(true)} className={`shrink-0 flex items-center gap-2 rounded-lg p-2 panel-tabs h-10 shadow-inner cursor-pointer transition-colors ${audioBlocked ? 'bg-red-100 animate-pulse border border-red-300' : !audioEnabled ? 'bg-red-100 animate-pulse border border-red-200' : totalUnackedCount > 0 && volume > 0 ? 'bg-amber-100 border border-amber-300' : 'bg-gray-100'}`} title="Sipariş Bildirim Sesi (Test etmek için tıklayın)">
-                                <i className={`fa-solid ${audioBlocked || !audioEnabled || volume === 0 ? 'fa-volume-xmark text-brand-red' : totalUnackedCount > 0 ? 'fa-bell text-amber-600 animate-bounce' : 'fa-volume-high text-gray-500'} w-4 text-center`}></i>
+                        <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto flex-wrap">
+                            <div onClick={() => void unlockAudio(true)} className={`flex items-center gap-2 rounded-lg px-2.5 py-2 panel-tabs h-10 shadow-inner cursor-pointer transition-colors ${audioBlocked ? 'bg-red-100 animate-pulse border border-red-300' : !audioEnabled ? 'bg-red-100 animate-pulse border border-red-200' : totalUnackedCount > 0 && volume > 0 ? 'bg-amber-100 border border-amber-300' : 'bg-gray-100'}`} title="Sipariş Bildirim Sesi (Test etmek için tıklayın)">
+                                <i className={`fa-solid ${audioBlocked || !audioEnabled || volume === 0 ? 'fa-volume-xmark text-brand-red' : totalUnackedCount > 0 ? 'fa-bell text-amber-600 animate-bounce' : 'fa-volume-high text-gray-500'} w-4 text-center shrink-0`}></i>
                                 {audioBlocked ? (
                                     <span className="text-xs font-black text-brand-red px-1 select-none whitespace-nowrap">Sesi Aç (Tıkla)</span>
                                 ) : audioEnabled ? (
@@ -1852,44 +1852,46 @@ export default function Panel() {
                                             localStorage.setItem('volume', v.toString());
                                             if (v > 0) void playNotification(v);
                                         }}
-                                        className="w-20 sm:w-24 accent-brand-red cursor-pointer shrink-0"
+                                        className="w-24 sm:w-24 accent-brand-red cursor-pointer shrink-0"
                                     />
                                 ) : (
                                     <span className="text-xs font-bold text-brand-red px-2 select-none whitespace-nowrap">Sesi Aç</span>
                                 )}
                             </div>
-                            <button onClick={() => setActiveTab('settings')} className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${activeTab === 'settings' ? 'bg-brand-red text-white' : 'bg-gray-800 text-white hover:bg-gray-700'}`} title="Ayarlar">
-                                <i className="fa-solid fa-gear"></i>
-                            </button>
-                            <button
-                                onClick={async () => {
-                                    if (!confirm('Panelden çıkış yapmak istiyor musunuz? Ortak kullanılan cihazlarda müşteri verilerinin görünmemesi için önerilir.')) return;
-                                    try {
-                                        if (DIRECT_APP_API && getAppToken()) {
-                                            await fetch(`${DIRECT_APP_API}/api/admin/logout`, {
-                                                method: 'POST',
-                                                headers: directHeaders(false),
-                                            }).catch(() => {});
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button onClick={() => setActiveTab('settings')} className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${activeTab === 'settings' ? 'bg-brand-red text-white' : 'bg-gray-800 text-white hover:bg-gray-700'}`} title="Ayarlar">
+                                    <i className="fa-solid fa-gear"></i>
+                                </button>
+                                <button
+                                    onClick={async () => {
+                                        if (!confirm('Panelden çıkış yapmak istiyor musunuz? Ortak kullanılan cihazlarda müşteri verilerinin görünmemesi için önerilir.')) return;
+                                        try {
+                                            if (DIRECT_APP_API && getAppToken()) {
+                                                await fetch(`${DIRECT_APP_API}/api/admin/logout`, {
+                                                    method: 'POST',
+                                                    headers: directHeaders(false),
+                                                }).catch(() => {});
+                                            }
+                                            await fetch('/api/auth', { method: 'DELETE' });
+                                        } catch {
+                                            // yoksay
                                         }
-                                        await fetch('/api/auth', { method: 'DELETE' });
-                                    } catch {
-                                        // yoksay
-                                    }
-                                    setAppToken('');
-                                    setAppAuthNeeded(false);
-                                    setIsAuthenticated(false);
-                                }}
-                                className="shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm bg-gray-100 text-gray-600 hover:bg-gray-200"
-                                title="Çıkış yap"
-                                aria-label="Çıkış yap"
-                            >
-                                <i className="fa-solid fa-arrow-right-from-bracket"></i>
-                            </button>
+                                        setAppToken('');
+                                        setAppAuthNeeded(false);
+                                        setIsAuthenticated(false);
+                                    }}
+                                    className="shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm bg-gray-100 text-gray-600 hover:bg-gray-200"
+                                    title="Çıkış yap"
+                                    aria-label="Çıkış yap"
+                                >
+                                    <i className="fa-solid fa-arrow-right-from-bracket"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
                     <div className="w-full overflow-x-auto no-scrollbar overscroll-x-contain">
-                        <div className="flex bg-gray-100 p-1 rounded-xl panel-tabs glass-tabs w-full sm:w-max">
+                        <div className="flex bg-gray-100 p-1 rounded-xl panel-tabs glass-tabs w-max min-w-full sm:min-w-0 sm:w-max">
                             <button 
                                 onClick={() => setActiveTab('orders')}
                                 className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 ${activeTab === 'orders' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
@@ -1942,17 +1944,17 @@ export default function Panel() {
 
                 {activeTab === 'settings' && (
                     <div className="space-y-6 animate-fade-in">
-                        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-                            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+                        <div className="bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-5 sm:mb-6 flex items-center gap-2">
                                 <i className="fa-solid fa-cog"></i> Genel Ayarlar
                             </h2>
                             <div className="flex flex-col gap-4">
-                                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg border border-gray-100">
-                                    <div>
-                                        <h3 className="font-bold text-gray-900 text-lg">Siparişleri Otomatik Onayla & Yazdır</h3>
-                                        <p className="text-sm text-gray-500">QR menüden gelen siparişler manuel onaya düşmeden direkt mutfak fişine gönderilir.</p>
+                                <div className="flex items-center justify-between gap-3 p-4 bg-gray-50 rounded-lg border border-gray-100">
+                                    <div className="min-w-0 flex-1">
+                                        <h3 className="font-bold text-gray-900 text-base sm:text-lg leading-snug">Siparişleri Otomatik Onayla & Yazdır</h3>
+                                        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">QR menüden gelen siparişler manuel onaya düşmeden direkt mutfak fişine gönderilir.</p>
                                     </div>
-                                    <label className="relative inline-flex items-center cursor-pointer">
+                                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
                                         <input 
                                             type="checkbox" 
                                             className="sr-only peer" 
@@ -1962,12 +1964,12 @@ export default function Panel() {
                                         <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
                                     </label>
                                 </div>
-                                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg border border-gray-100">
-                                    <div>
-                                        <h3 className="font-bold text-gray-900 text-lg">Karanlık Mod (Dark Mode)</h3>
-                                        <p className="text-sm text-gray-500">Panelin görünümünü koyu temaya geçirir.</p>
+                                <div className="flex items-center justify-between gap-3 p-4 bg-gray-50 rounded-lg border border-gray-100">
+                                    <div className="min-w-0 flex-1">
+                                        <h3 className="font-bold text-gray-900 text-base sm:text-lg leading-snug">Karanlık Mod (Dark Mode)</h3>
+                                        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Panelin görünümünü koyu temaya geçirir.</p>
                                     </div>
-                                    <label className="relative inline-flex items-center cursor-pointer">
+                                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
                                         <input 
                                             type="checkbox" 
                                             className="sr-only peer" 
@@ -2006,7 +2008,7 @@ export default function Panel() {
                                                 localStorage.setItem('alarm_sound', next);
                                                 setAlarmTestMsg(null);
                                             }}
-                                            className="bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                            className="w-full sm:w-auto max-w-full min-w-0 bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
                                         >
                                             <option value="/order-alarm.wav">Yemeksepeti / Tablet Zili (Yüksek Sesli)</option>
                                             <option value="/notification.mp3">Klasik Bildirim Zili</option>
@@ -2073,7 +2075,7 @@ export default function Panel() {
                                                 Özel Sesi Kaldır
                                             </button>
                                         )}
-                                        <audio key={alarmSound} controls src={alarmSound} preload="auto" className="h-10 max-w-full" />
+                                        <audio key={alarmSound} controls src={alarmSound} preload="auto" className="h-10 w-full sm:w-auto max-w-full" />
                                     </div>
                                     {alarmTestMsg && (
                                         <p className="text-xs font-bold text-gray-700">{alarmTestMsg}</p>
@@ -2083,8 +2085,8 @@ export default function Panel() {
                         </div>
 
                         {/* KVKK Bilgilendirmesi */}
-                        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-                            <h2 className="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
+                        <div className="bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
                                 <i className="fa-solid fa-shield-halved text-green-600"></i> Müşteri Verileri (KVKK)
                             </h2>
                             <ul className="text-sm text-gray-600 space-y-2 leading-relaxed list-disc pl-5">
@@ -2174,8 +2176,8 @@ export default function Panel() {
                         </div>
 
 
-                        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-                            <h2 className="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
+                        <div className="bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
                                 <i className="fa-solid fa-print"></i> Yazıcı Bağlantı Ayarları
                             </h2>
                             <p className="text-sm text-gray-500 mb-6">Restoranınızdaki termal fiş yazıcılarına nasıl bağlanacağını seçin.</p>
@@ -2282,13 +2284,13 @@ export default function Panel() {
                                         </div>
                                     )}
 
-                                    <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-                                        <div className="flex flex-col gap-1">
+                                    <div className="flex flex-wrap items-end justify-between gap-4 pt-2">
+                                        <div className="flex flex-col gap-1 w-full sm:w-auto min-w-0">
                                             <label className="text-xs font-bold text-gray-600">Yazıcı Bağlantı Hızı (Baud Rate)</label>
                                             <select
                                                 value={serialBaudRate}
                                                 onChange={(e) => setSerialBaudRate(Number(e.target.value))}
-                                                className="border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white font-medium focus:outline-none focus:border-brand-red"
+                                                className="w-full sm:w-auto max-w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white font-medium focus:outline-none focus:border-brand-red"
                                             >
                                                 <option value={9600}>9600 (Standart POS Yazıcılar)</option>
                                                 <option value={19200}>19200</option>
@@ -2297,11 +2299,11 @@ export default function Panel() {
                                             </select>
                                         </div>
 
-                                        <div className="mt-4">
+                                        <div className="w-full sm:w-auto">
                                             <button
                                                 onClick={() => printWithQZTray('TEST', [{name: 'Test Ürünü (Web Serial)', price: 25, qty: 2}], 'TEST', 'Web Serial test fişi')}
                                                 disabled={serialStatus !== 'connected'}
-                                                className="bg-gray-800 hover:bg-gray-900 text-white text-sm font-bold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-40 flex items-center gap-2 shadow-sm"
+                                                className="w-full sm:w-auto justify-center bg-gray-800 hover:bg-gray-900 text-white text-sm font-bold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-40 flex items-center gap-2 shadow-sm"
                                             >
                                                 <i className="fa-solid fa-receipt"></i> Test Fişi Yazdır (Web Serial)
                                             </button>
@@ -2319,13 +2321,13 @@ export default function Panel() {
 
                                     {/* Baglanma Durumu */}
                                     <div className="flex flex-col">
-                                        <div className="flex items-center gap-3 bg-gray-50 p-4 rounded-xl border">
+                                        <div className="flex flex-wrap items-center gap-3 bg-gray-50 p-4 rounded-xl border">
                                             <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
                                                 qzStatus === 'connected' ? 'bg-green-500 animate-pulse' :
                                                 qzStatus === 'connecting' ? 'bg-yellow-400 animate-pulse' :
                                                 qzStatus === 'error' ? 'bg-red-500' : 'bg-gray-300'
                                             }`}></div>
-                                            <span className={`font-bold text-sm ${
+                                            <span className={`font-bold text-sm min-w-0 flex-1 ${
                                                 qzStatus === 'connected' ? 'text-green-600' :
                                                 qzStatus === 'connecting' ? 'text-yellow-600' :
                                                 qzStatus === 'error' ? 'text-red-600' : 'text-gray-500'
@@ -2337,7 +2339,7 @@ export default function Panel() {
                                             {qzStatus !== 'connected' && qzStatus !== 'connecting' && (
                                                 <button
                                                     onClick={connectQZ}
-                                                    className="ml-auto bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold px-4 py-1.5 rounded-lg transition-colors"
+                                                    className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold px-4 py-1.5 rounded-lg transition-colors"
                                                 >
                                                     <i className="fa-solid fa-plug mr-1"></i> Bağlan
                                                 </button>
@@ -2345,7 +2347,7 @@ export default function Panel() {
                                             {qzStatus === 'connected' && (
                                                 <button
                                                     onClick={disconnectQZ}
-                                                    className="ml-auto bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-bold px-4 py-1.5 rounded-lg transition-colors"
+                                                    className="shrink-0 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-bold px-4 py-1.5 rounded-lg transition-colors"
                                                 >
                                                     Bağlantıyı Kes
                                                 </button>
@@ -2386,7 +2388,7 @@ export default function Panel() {
                                                     setSelectedPrinter(e.target.value);
                                                     localStorage.setItem('qz_printer', e.target.value);
                                                 }}
-                                                className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-red"
+                                                className="w-full max-w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-red"
                                             >
                                                 {qzPrinters.map(p => (
                                                     <option key={p} value={p}>{p}</option>
@@ -2401,7 +2403,7 @@ export default function Panel() {
                                                     localStorage.setItem('qz_printer', e.target.value);
                                                 }}
                                                 placeholder={qzStatus === 'connected' ? 'Yazıcı adını elle girin' : 'Önce QZ Tray\'e bağlanın'}
-                                                className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-red"
+                                                className="w-full max-w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-red"
                                             />
                                         )}
                                         {qzStatus === 'connected' && qzPrinters.length === 0 && (
@@ -2447,34 +2449,34 @@ export default function Panel() {
                                 {message}
                             </div>
                         )}
-                        <div className="flex justify-between items-center mb-4">
-                            <button onClick={handleAddCategory} className="bg-gray-800 text-white font-bold py-2 px-6 rounded-lg hover:bg-gray-900 transition-colors">
+                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-4">
+                            <button onClick={handleAddCategory} className="w-full sm:w-auto bg-gray-800 text-white font-bold py-2.5 px-5 rounded-lg hover:bg-gray-900 transition-colors">
                                 + Yeni Kategori Ekle
                             </button>
-                            <button onClick={handleSaveMenu} disabled={saving} className="bg-brand-red text-white font-bold py-2 px-6 rounded-lg hover:bg-brand-dark transition-colors">
+                            <button onClick={handleSaveMenu} disabled={saving} className="w-full sm:w-auto bg-brand-red text-white font-bold py-2.5 px-5 rounded-lg hover:bg-brand-dark transition-colors">
                                 {saving ? 'Kaydediliyor...' : 'Tüm Değişiklikleri Kaydet'}
                             </button>
                         </div>
                         {Object.keys(menuData).map((categoryKey) => {
                             const category = menuData[categoryKey];
                             return (
-                                <div key={categoryKey} className="bg-gray-50 p-6 rounded-xl border border-gray-200 relative">
-                                    <button onClick={() => handleDeleteCategory(categoryKey)} className="absolute top-4 right-4 text-red-500 hover:text-red-700 font-bold text-sm">
-                                        Kategoriyi Sil
-                                    </button>
-                                    <div className="mb-6 border-b pb-2">
+                                <div key={categoryKey} className="bg-gray-50 p-4 sm:p-6 rounded-xl border border-gray-200">
+                                    <div className="flex items-center justify-between gap-2 mb-5 border-b pb-2">
                                         <input 
                                             type="text" 
                                             value={category.title} 
                                             onChange={(e) => handleCategoryTitleChange(categoryKey, e.target.value)}
-                                            className="text-2xl font-bold text-gray-800 bg-transparent border border-transparent hover:border-gray-200 focus:border-brand-red outline-none w-full rounded px-2 -ml-2 focus:ring-0"
+                                            className="min-w-0 flex-1 text-xl sm:text-2xl font-bold text-gray-800 bg-transparent border border-transparent hover:border-gray-200 focus:border-brand-red outline-none w-full rounded px-2 -ml-2 focus:ring-0"
                                             placeholder="Kategori Adı"
                                         />
+                                        <button onClick={() => handleDeleteCategory(categoryKey)} className="shrink-0 text-red-500 hover:text-red-700 font-bold text-xs sm:text-sm px-2 py-1 rounded hover:bg-red-50 transition-colors">
+                                            Kategoriyi Sil
+                                        </button>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                         {category.items.map((item: any, index: number) => (
-                                            <div key={index} className={`flex justify-between items-start bg-white p-4 rounded-lg shadow-sm border ${item.isHidden ? 'border-red-200 bg-red-50/20 opacity-75' : 'border-gray-100'} relative group`}>
-                                                <div className="flex-1 pr-4 flex flex-col gap-1">
+                                            <div key={index} className={`flex flex-col sm:flex-row justify-between items-stretch sm:items-start gap-3 bg-white p-3.5 sm:p-4 rounded-lg shadow-sm border ${item.isHidden ? 'border-red-200 bg-red-50/20 opacity-75' : 'border-gray-100'} relative group`}>
+                                                <div className="min-w-0 flex-1 sm:pr-4 flex flex-col gap-1">
                                                     <input 
                                                         type="text"
                                                         value={item.name}
@@ -2496,7 +2498,7 @@ export default function Panel() {
                                                                 <img src={item.image} alt={item.name} className="w-14 h-14 object-cover rounded-lg border border-gray-200 shadow-sm" />
                                                                 <button 
                                                                     onClick={() => handleRemoveImage(categoryKey, index)}
-                                                                    className="absolute -top-2 -right-2 bg-red-500 text-white w-5 h-5 rounded-full opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-[10px] shadow-sm hover:bg-red-600"
+                                                                    className="absolute -top-2 -right-2 bg-red-500 text-white w-5 h-5 rounded-full opacity-90 sm:opacity-0 sm:group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-[10px] shadow-sm hover:bg-red-600"
                                                                     title="Görseli Kaldır"
                                                                 >
                                                                     <i className="fa-solid fa-xmark"></i>
@@ -2580,7 +2582,7 @@ export default function Panel() {
                                                         </label>
                                                     </div>
                                                 </div>
-                                                <div className="w-36 flex items-center gap-2">
+                                                <div className="w-full sm:w-36 flex items-center justify-between sm:justify-start gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100 shrink-0">
                                                     <input 
                                                         type="number" 
                                                         value={item.price || ''}
@@ -3610,9 +3612,9 @@ export default function Panel() {
                                                     <h3 className="text-lg font-black text-gray-800 border-b pb-2">{cat.name}</h3>
                                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                                         {items.map((prod: any) => (
-                                                            <div key={prod.id} className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${prod.active === false ? 'bg-gray-50 opacity-60 border-gray-200' : 'bg-gray-50/60 border-gray-200'}`}>
+                                                            <div key={prod.id} className={`p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${prod.active === false ? 'bg-gray-50 opacity-60 border-gray-200' : 'bg-gray-50/60 border-gray-200'}`}>
                                                                 <div className="min-w-0 flex-1">
-                                                                    <p className="font-bold text-gray-900 truncate">{prod.name}</p>
+                                                                    <p className="font-bold text-gray-900 break-words sm:truncate">{prod.name}</p>
                                                                     <div className="flex flex-wrap items-center gap-3 mt-1">
                                                                         <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
                                                                             <input
@@ -3741,13 +3743,13 @@ export default function Panel() {
                                         const minutesAgo = Math.max(0, Math.round((Date.now() - created.getTime()) / 60000));
                                         return (
                                             <div key={order.id} className={`glass-card bg-white rounded-xl border shadow-sm overflow-hidden flex flex-col ${isAnonymized || order.status === 'delivered' || order.status === 'cancelled' ? 'border-gray-200 opacity-90' : 'border-gray-200 border-l-4 border-l-brand-red'}`}>
-                                                <div className="flex items-start justify-between gap-3 p-4 pb-3">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <span className={`text-xs font-black px-2.5 py-1 rounded-full flex items-center gap-1.5 ${isDelivery ? 'bg-brand-red/10 text-brand-red' : 'bg-blue-50 text-blue-700'}`}>
+                                                <div className="flex items-start justify-between gap-2 p-4 pb-3">
+                                                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                        <span className={`shrink-0 text-xs font-black px-2.5 py-1 rounded-full flex items-center gap-1.5 ${isDelivery ? 'bg-brand-red/10 text-brand-red' : 'bg-blue-50 text-blue-700'}`}>
                                                             <i className={`fa-solid ${isDelivery ? 'fa-motorcycle' : 'fa-bag-shopping'}`}></i>
                                                             {isDelivery ? 'Paket Servis' : 'Gel Al'}
                                                         </span>
-                                                        <span className="text-xs font-bold text-gray-400">{order.id}</span>
+                                                        <span className="text-xs font-bold text-gray-400 break-all">{order.id}</span>
                                                     </div>
                                                     <span className={`shrink-0 text-xs font-black px-2.5 py-1 rounded-full border flex items-center gap-1.5 ${status.chip}`}>
                                                         <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`}></span>
@@ -3787,8 +3789,8 @@ export default function Panel() {
                                                             {isDelivery ? (
                                                                 <div className="space-y-1">
                                                                     <p className="text-sm text-gray-600 flex items-start gap-1.5 leading-snug">
-                                                                        <i className="fa-solid fa-location-dot text-xs text-gray-400 mt-1"></i>
-                                                                        <span>{order.customer?.address || 'Adres belirtilmemiş'}</span>
+                                                                        <i className="fa-solid fa-location-dot text-xs text-gray-400 mt-1 shrink-0"></i>
+                                                                        <span className="min-w-0 flex-1 break-words">{order.customer?.address || 'Adres belirtilmemiş'}</span>
                                                                     </p>
                                                                     {order.customer?.location &&
                                                                         Number.isFinite(Number(order.customer.location.latitude)) &&
@@ -3825,7 +3827,7 @@ export default function Panel() {
                                                     <ul className="space-y-1.5">
                                                         {(order.items || []).map((item: any, index: number) => (
                                                             <li key={index} className="flex items-start justify-between gap-3 text-sm">
-                                                                <span className="text-gray-700 font-semibold">
+                                                                <span className="min-w-0 flex-1 break-words text-gray-700 font-semibold">
                                                                     <span className="text-brand-red font-black">{item.quantity ?? item.qty}x</span> {item.name}
                                                                     {Array.isArray(item.extras) && item.extras.length > 0 ? (
                                                                         <span className="block text-xs text-gray-500 font-normal pl-6">
@@ -3856,7 +3858,7 @@ export default function Panel() {
                                                 </div>
 
                                                 <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 space-y-1">
-                                                    <div className="flex justify-between text-xs text-gray-500 font-semibold">
+                                                    <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-gray-500 font-semibold">
                                                         <span>{itemCount} ürün · {paymentLabel(order.payment)}</span>
                                                         <span>{isDelivery && Number(order.deliveryFee) > 0 ? `Teslimat ₺${Number(order.deliveryFee).toFixed(2)}` : isDelivery ? 'Teslimat ücretsiz' : `Ara toplam ₺${Number(order.subtotal || 0).toFixed(2)}`}</span>
                                                     </div>
@@ -3886,7 +3888,7 @@ export default function Panel() {
                                                     {!isAnonymized && order.status !== 'cancelled' && order.status !== 'delivered' && (
                                                         <button
                                                             onClick={() => { if (confirm('Bu siparişi iptal etmek istediğinize emin misiniz?')) updateAppOrder(order.id, 'cancelled'); }}
-                                                            className="flex-1 sm:flex-none bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors"
+                                                            className="flex-1 sm:flex-none whitespace-nowrap bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-3 py-2.5 rounded-lg text-xs sm:text-sm transition-colors"
                                                         >
                                                             İptal
                                                         </button>
@@ -3895,7 +3897,7 @@ export default function Panel() {
                                                         <button
                                                             onClick={() => printAppOrder(order)}
                                                             title="Termal yazıcıdan fiş yazdır"
-                                                            className="flex-1 sm:flex-none bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors"
+                                                            className="flex-1 sm:flex-none whitespace-nowrap bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-3 py-2.5 rounded-lg text-xs sm:text-sm transition-colors"
                                                         >
                                                             <i className="fa-solid fa-print mr-1.5"></i>
                                                             Yazdır
@@ -3905,7 +3907,7 @@ export default function Panel() {
                                                         onClick={() => anonymizeAppOrder(order.id)}
                                                         disabled={isAnonymized}
                                                         title="Ad, telefon ve adresi kalıcı olarak sil"
-                                                        className="flex-1 sm:flex-none bg-transparent hover:bg-red-50 text-gray-500 hover:text-brand-red border border-gray-200 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+                                                        className="flex-1 sm:flex-none whitespace-nowrap bg-transparent hover:bg-red-50 text-gray-500 hover:text-brand-red border border-gray-200 font-bold px-3 py-2.5 rounded-lg text-xs sm:text-sm transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
                                                     >
                                                         <i className="fa-solid fa-eraser mr-1.5"></i>
                                                         {isAnonymized ? 'Silindi' : 'Verileri sil'}
@@ -3961,8 +3963,8 @@ export default function Panel() {
                 {activeTab === 'orders' && (
                     <div className="space-y-8 animate-fade-in">
                         {/* Pending Orders */}
-                        <div className="bg-orange-50 p-6 rounded-xl border border-orange-100">
-                            <h2 className="text-2xl font-bold text-orange-800 mb-4 flex items-center gap-2">
+                        <div className="bg-orange-50 p-4 sm:p-6 rounded-xl border border-orange-100">
+                            <h2 className="text-xl sm:text-2xl font-bold text-orange-800 mb-4 flex items-center gap-2">
                                 <i className="fa-solid fa-bell"></i>Yeni Siparişler
                             </h2>
                             {adminData.pendingOrders.filter((o:any) => o.status === 'bekliyor').length === 0 ? (
@@ -3971,15 +3973,15 @@ export default function Panel() {
                                 <div className="space-y-4">
                                     {adminData.pendingOrders.filter((o:any) => o.status === 'bekliyor').map((order: any) => (
                                         <div key={order.id} className="bg-white p-4 rounded-lg shadow border-l-4 border-brand-red">
-                                            <div className="flex justify-between items-center mb-2">
+                                            <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
                                                 <span className="font-black text-lg">Masa {order.tableId}</span>
-                                                <span className="text-sm text-gray-400">{new Date(order.timestamp).toLocaleTimeString('tr-TR')}</span>
+                                                <span className="text-sm text-gray-400 shrink-0">{new Date(order.timestamp).toLocaleTimeString('tr-TR')}</span>
                                             </div>
                                             <ul className="mb-3 space-y-1">
                                                 {order.items.map((item:any, idx:number) => (
-                                                    <li key={idx} className="font-bold text-gray-700 flex justify-between">
-                                                        <span>{item.qty}x {item.name}</span>
-                                                        <span className="text-gray-500 font-normal text-sm">₺{((item.price || 0) * item.qty).toFixed(2)}</span>
+                                                    <li key={idx} className="font-bold text-gray-700 flex justify-between items-start gap-2">
+                                                        <span className="min-w-0 flex-1 break-words">{item.qty}x {item.name}</span>
+                                                        <span className="text-gray-500 font-normal text-sm shrink-0">₺{((item.price || 0) * item.qty).toFixed(2)}</span>
                                                     </li>
                                                 ))}
                                                 <div className="flex justify-between font-black text-lg pt-2 mt-2 border-t border-gray-200">
@@ -3990,10 +3992,10 @@ export default function Panel() {
                                             {order.note && (
                                                 <div className="mb-3 flex items-start gap-2 bg-yellow-50 border-l-4 border-yellow-400 px-3 py-2 rounded-r-lg">
                                                     <i className="fa-solid fa-comment-dots text-yellow-500 mt-0.5 flex-shrink-0"></i>
-                                                    <span className="text-sm text-yellow-900 font-semibold leading-snug">{order.note}</span>
+                                                    <span className="min-w-0 flex-1 break-words text-sm text-yellow-900 font-semibold leading-snug">{order.note}</span>
                                                 </div>
                                             )}
-                                            <div className="flex gap-2">
+                                            <div className="flex flex-wrap gap-2">
                                                 <button 
                                                     onClick={() => {
                                                         handleAction('approve_order', { orderId: order.id });
@@ -4012,11 +4014,11 @@ export default function Panel() {
 
                         {/* Active Tables */}
                         <div>
-                            <div className="flex justify-between items-center mb-6">
-                                <h2 className="text-2xl font-bold text-gray-800">Açık Masalar</h2>
+                            <div className="flex flex-wrap justify-between items-center gap-2 mb-5 sm:mb-6">
+                                <h2 className="text-xl sm:text-2xl font-bold text-gray-800">Açık Masalar</h2>
                                 <button
                                     onClick={() => handleAction('add_table', {})}
-                                    className="bg-gray-100 hover:bg-brand-red hover:text-white text-gray-700 text-sm font-bold px-4 py-2.5 rounded-lg transition-all shadow-sm border border-gray-200 hover:border-brand-red flex items-center gap-2 active:scale-95"
+                                    className="bg-gray-100 hover:bg-brand-red hover:text-white text-gray-700 text-xs sm:text-sm font-bold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-lg transition-all shadow-sm border border-gray-200 hover:border-brand-red flex items-center gap-2 active:scale-95 shrink-0"
                                 >
                                     <i className="fa-solid fa-plus"></i> Yeni Masa Ekle
                                 </button>
@@ -4026,7 +4028,7 @@ export default function Panel() {
                                     const table = adminData.tables[tableId];
                                     const isActive = !!table.sessionId;
                                     return (
-                                        <div key={tableId} className={`p-5 rounded-xl border-2 transition-colors ${isActive ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200 opacity-60'}`}>
+                                        <div key={tableId} className={`p-4 sm:p-5 rounded-xl border-2 transition-colors ${isActive ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200 opacity-60'}`}>
                                             <div className="flex justify-between items-center mb-4">
                                                 <h3 className="text-xl font-black">Masa {tableId}</h3>
                                                 {isActive ? (
@@ -4089,11 +4091,11 @@ export default function Panel() {
                                             
                                             {isActive && (
                                                 <>
-                                                    <div className="flex justify-between items-center mb-2">
-                                                        <div className="text-[12px] font-mono text-gray-400 rounded inline-block">
+                                                    <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+                                                        <div className="text-[12px] font-mono text-gray-400 rounded min-w-0 truncate">
                                                             {table.sessionId}
                                                         </div>
-                                                        <div className="font-black text-brand-red bg-red-50 px-2 py-1 rounded">
+                                                        <div className="font-black text-sm sm:text-base text-brand-red bg-red-50 px-2 py-1 rounded shrink-0">
                                                             Toplam: ₺{table.orders.reduce((t: number, o: any) => o.status === 'iptal' ? t : t + o.items.reduce((s: number, i: any) => s + (i.price || 0) * i.qty, 0), 0).toFixed(2)}
                                                         </div>
                                                     </div>
@@ -4108,11 +4110,11 @@ export default function Panel() {
                                                                 </div>
                                                             <div className={order.status === 'iptal' ? 'opacity-50 line-through' : ''}>
                                                                 {order.items.map((i:any, iIdx:number) => (
-                                                                    <div key={iIdx} className="font-medium text-sm text-gray-800 flex justify-between items-center py-1.5 border-b border-dashed border-gray-100 last:border-0 group">
-                                                                        <div className="flex items-center gap-2">
-                                                                            <span>• {i.qty}x {i.name}</span>
+                                                                    <div key={iIdx} className="font-medium text-sm text-gray-800 flex justify-between items-center gap-2 py-1.5 border-b border-dashed border-gray-100 last:border-0 group">
+                                                                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                                            <span className="break-words">• {i.qty}x {i.name}</span>
                                                                         </div>
-                                                                        <div className="flex items-center gap-3">
+                                                                        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                                                                             <span className="text-gray-500 font-normal text-xs">₺{((i.price || 0) * i.qty).toFixed(2)}</span>
                                                                             {order.status !== 'iptal' && (
                                                                                 <div className="flex items-center gap-0.5 bg-gray-50 border border-gray-200 rounded p-0.5 shadow-sm">
@@ -4215,7 +4217,7 @@ export default function Panel() {
                                                     <div className="flex gap-2 flex-wrap">
                                                         <button 
                                                             onClick={() => setAddingToTable(tableId)}
-                                                            className="bg-brand-red text-white text-sm font-bold px-4 py-2 rounded-lg hover:bg-brand-dark transition-colors shadow-sm flex items-center gap-2"
+                                                            className="flex-1 sm:flex-none justify-center bg-brand-red text-white text-sm font-bold px-4 py-2.5 rounded-lg hover:bg-brand-dark transition-colors shadow-sm flex items-center gap-2"
                                                         >
                                                             <i className="fa-solid fa-plus"></i> Ürün Ekle
                                                         </button>
@@ -4226,13 +4228,13 @@ export default function Panel() {
                                                                     handleAction('move_table', { fromTableId: tableId, toTableId: target });
                                                                 }
                                                             }}
-                                                            className="bg-blue-600 text-white text-sm font-bold px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2"
+                                                            className="flex-1 sm:flex-none justify-center bg-blue-600 text-white text-sm font-bold px-4 py-2.5 rounded-lg hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2"
                                                         >
                                                             <i className="fa-solid fa-arrow-right-arrow-left"></i> Taşı
                                                         </button>
                                                         <button 
                                                             onClick={() => { if(confirm(`Masa ${tableId} adisyonunu kapatmak istediğine emin misin?`)) handleAction('close_table', { tableId }) }}
-                                                            className="flex-1 bg-gray-800 text-white font-bold py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-sm"
+                                                            className="w-full sm:w-auto sm:flex-1 bg-gray-800 text-white font-bold px-4 py-2.5 rounded-lg hover:bg-gray-900 transition-colors shadow-sm"
                                                         >
                                                             Adisyonu Kapat
                                                         </button>
@@ -4331,15 +4333,15 @@ export default function Panel() {
                     .slice(0, 20);
 
                 return (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-4">
                     <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] animate-fade-in">
-                        <div className="p-5 border-b border-gray-200 flex justify-between items-center bg-gray-50 rounded-t-2xl">
-                            <h2 className="text-xl font-black text-gray-800">Masa {addingToTable} - Ürün Ekle</h2>
-                            <button onClick={() => { setAddingToTable(null); setAdminCart([]); setAdminSearchQuery(''); setAdminModalTab('popular'); }} className="text-gray-500 hover:text-gray-700 w-8 h-8 flex items-center justify-center bg-gray-200 rounded-full transition-colors">
+                        <div className="p-4 sm:p-5 border-b border-gray-200 flex justify-between items-center gap-2 bg-gray-50 rounded-t-2xl">
+                            <h2 className="text-lg sm:text-xl font-black text-gray-800 min-w-0 truncate">Masa {addingToTable} - Ürün Ekle</h2>
+                            <button onClick={() => { setAddingToTable(null); setAdminCart([]); setAdminSearchQuery(''); setAdminModalTab('popular'); }} className="shrink-0 text-gray-500 hover:text-gray-700 w-8 h-8 flex items-center justify-center bg-gray-200 rounded-full transition-colors">
                                 <i className="fa-solid fa-xmark"></i>
                             </button>
                         </div>
-                        <div className="px-5 pt-3 pb-2 border-b border-gray-100 bg-white space-y-2">
+                        <div className="px-4 sm:px-5 pt-3 pb-2 border-b border-gray-100 bg-white space-y-2">
                             {/* Sekmeler */}
                             <div className="flex gap-2">
                                 <button
@@ -4374,7 +4376,7 @@ export default function Panel() {
                                 </div>
                             )}
                         </div>
-                        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+                        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-5 sm:space-y-6">
                             {adminModalTab === 'popular' ? (
                                 popularItems.length === 0 ? (
                                     <div className="text-center text-gray-400 py-12">
@@ -4389,15 +4391,15 @@ export default function Panel() {
                                             {popularItems.map((item, idx) => {
                                                 const cartItem = adminCart.find(c => c.name === item.name);
                                                 return (
-                                                    <div key={idx} className="flex justify-between items-center bg-orange-50 border border-orange-200 p-3 rounded-lg shadow-sm">
-                                                        <div className="flex-1">
+                                                    <div key={idx} className="flex justify-between items-center gap-2.5 bg-orange-50 border border-orange-200 p-3 rounded-lg shadow-sm">
+                                                        <div className="min-w-0 flex-1">
                                                             <div className="font-bold text-gray-800 text-sm flex items-center gap-2">
-                                                                <span className="bg-brand-red text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">🔥</span>
-                                                                {item.name}
+                                                                <span className="shrink-0 bg-brand-red text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">🔥</span>
+                                                                <span className="break-words">{item.name}</span>
                                                             </div>
                                                             <div className="text-brand-red font-black text-xs mt-0.5">{item.price > 0 ? `${item.price} TL` : '—'}</div>
                                                         </div>
-                                                        <div className="flex items-center gap-2 bg-white rounded shadow-sm p-1">
+                                                        <div className="shrink-0 flex items-center gap-2 bg-white rounded shadow-sm p-1">
                                                             <button 
                                                                 onClick={() => {
                                                                     setAdminCart(prev => {
@@ -4479,9 +4481,9 @@ export default function Panel() {
                                                 const cartHalfItem = adminCart.find(c => c.name === halfName);
                                                 
                                                 return (
-                                                    <div key={idx} className="flex justify-between items-center bg-gray-50 border border-gray-200 p-2.5 rounded-lg shadow-sm">
-                                                        <div className="flex-1 min-w-0 pr-2">
-                                                            <div className="font-bold text-gray-800 text-sm leading-tight">{item.name}</div>
+                                                    <div key={idx} className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-gray-50 border border-gray-200 p-2.5 rounded-lg shadow-sm">
+                                                        <div className="flex-1 min-w-0">
+                                                            <div className="font-bold text-gray-800 text-sm leading-tight break-words">{item.name}</div>
                                                             {!item.allowOneHalf && <div className="text-brand-red font-black text-xs mt-0.5">{item.price} TL</div>}
                                                         </div>
                                                         <div className="flex flex-col gap-1 items-end shrink-0">
@@ -4554,10 +4556,10 @@ export default function Panel() {
                                 })
                             )}
                         </div>
-                        <div className="p-5 border-t border-gray-200 bg-gray-50 rounded-b-2xl">
-                            <div className="flex justify-between items-center mb-4">
-                                <span className="font-bold text-gray-600">Toplam Tutarı:</span>
-                                <span className="text-2xl font-black text-brand-red">{adminCart.reduce((s, c) => s + (c.price * c.qty), 0).toFixed(2)} TL</span>
+                        <div className="p-4 sm:p-5 border-t border-gray-200 bg-gray-50 rounded-b-2xl">
+                            <div className="flex justify-between items-center gap-2 mb-3 sm:mb-4">
+                                <span className="font-bold text-gray-600 text-sm sm:text-base">Toplam Tutarı:</span>
+                                <span className="text-xl sm:text-2xl font-black text-brand-red shrink-0">{adminCart.reduce((s, c) => s + (c.price * c.qty), 0).toFixed(2)} TL</span>
                             </div>
                             <button 
                                 onClick={async () => {
@@ -4591,8 +4593,8 @@ export default function Panel() {
                 const ratingCounts = [5,4,3,2,1].map(r => ({ star: r, count: feedbacks.filter((f:any) => f.rating === r).length }));
                 return (
                     <div className="space-y-4 animate-fade-in">
-                        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-                            <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                        <div className="bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2">
                                 <i className="fa-solid fa-star text-yellow-400"></i> Müşteri Değerlendirmeleri
                             </h2>
                             {feedbacks.length === 0 ? (
@@ -4603,9 +4605,9 @@ export default function Panel() {
                                 </div>
                             ) : (
                                 <>
-                                    <div className="flex flex-col sm:flex-row gap-6 mb-6 p-5 bg-yellow-50 border border-yellow-200 rounded-xl">
+                                    <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 mb-6 p-4 sm:p-5 bg-yellow-50 border border-yellow-200 rounded-xl">
                                         <div className="flex items-center gap-4 shrink-0">
-                                            <div className="text-6xl font-black text-yellow-500 leading-none">{avgRating}</div>
+                                            <div className="text-5xl sm:text-6xl font-black text-yellow-500 leading-none">{avgRating}</div>
                                             <div>
                                                 <div className="flex gap-1 mb-1">
                                                     {[1,2,3,4,5].map(s => (
@@ -4626,7 +4628,7 @@ export default function Panel() {
                                                             style={{ width: feedbacks.length > 0 ? `${(count / feedbacks.length) * 100}%` : '0%' }}
                                                         />
                                                     </div>
-                                                    <span className="w-5 text-right text-gray-400 text-xs shrink-0">{count}</span>
+                                                    <span className="min-w-[1.5rem] text-right text-gray-400 text-xs shrink-0">{count}</span>
                                                 </div>
                                             ))}
                                         </div>
@@ -4646,7 +4648,7 @@ export default function Panel() {
                                                             <span className="text-xs text-gray-400 ml-auto">{new Date(f.timestamp).toLocaleString('tr-TR')}</span>
                                                         </div>
                                                         {f.comment
-                                                            ? <p className="text-sm text-gray-700">"{f.comment}"</p>
+                                                            ? <p className="text-sm text-gray-700 break-words">"{f.comment}"</p>
                                                             : <p className="text-sm text-gray-300 italic">Yorum yapılmamış</p>
                                                         }
                                                     </div>

@@ -146,6 +146,13 @@ export default function Panel() {
     const [appAuthPassword, setAppAuthPassword] = useState('');
     const [appAuthError, setAppAuthError] = useState<string | null>(null);
     const [appAuthLoading, setAppAuthLoading] = useState(false);
+    const [appBranchError, setAppBranchError] = useState<string | null>(null);
+    const [expandedAppProductId, setExpandedAppProductId] = useState<string | null>(null);
+    const [addingCategoryOpen, setAddingCategoryOpen] = useState(false);
+    const [newCategoryName, setNewCategoryName] = useState('');
+    const [newExtraDraft, setNewExtraDraft] = useState<Record<string, { name: string; price: string }>>({});
+    const [newRemovalDraft, setNewRemovalDraft] = useState<Record<string, string>>({});
+    const [browserNotifPermission, setBrowserNotifPermission] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('unsupported');
     const appTokenRef = useRef<string>('');
     const appOrdersRef = useRef<any[]>([]);
     const appOrdersLoadedOnceRef = useRef(false);
@@ -155,6 +162,7 @@ export default function Panel() {
     const volumeRef = useRef(1);
     const alarmSoundRef = useRef<string>('/order-alarm.wav');
     const fallbackAudioRef = useRef<HTMLAudioElement | null>(null);
+    const audioCtxRef = useRef<AudioContext | null>(null);
     const alarmLastPlayedAtRef = useRef(0);
 
     useEffect(() => { audioEnabledRef.current = audioEnabled; }, [audioEnabled]);
@@ -220,6 +228,79 @@ export default function Panel() {
         return el;
     };
 
+    const getAudioContext = (): AudioContext | null => {
+        if (typeof window === 'undefined') return null;
+        const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!audioCtxRef.current) {
+            try {
+                audioCtxRef.current = new AudioCtx();
+            } catch {
+                return null;
+            }
+        }
+        if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+            audioCtxRef.current.resume().catch(() => {});
+        }
+        return audioCtxRef.current;
+    };
+
+    const playSynthChime = (vol: number): boolean => {
+        const ctx = getAudioContext();
+        if (!ctx || ctx.state !== 'running') return false;
+        try {
+            const now = ctx.currentTime;
+            [880, 1174.66].forEach((freq, i) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now + i * 0.14);
+                gain.gain.setValueAtTime(0.001, now + i * 0.14);
+                gain.gain.exponentialRampToValueAtTime(Math.max(0.05, Math.min(0.45, vol * 0.45)), now + i * 0.14 + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.24);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + i * 0.14);
+                osc.stop(now + i * 0.14 + 0.26);
+            });
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    const notifyBrowserOrder = (title: string, body: string, tag: string) => {
+        if (typeof window === 'undefined' || !('Notification' in window)) return;
+        if (Notification.permission !== 'granted') return;
+        try {
+            const n = new Notification(title, {
+                body,
+                tag,
+                icon: '/favicon.png',
+                requireInteraction: true,
+            });
+            n.onclick = () => {
+                try { window.focus(); } catch {}
+                n.close();
+            };
+        } catch {
+            // Safari iOS gibi ortamlarda yapılandırıcı desteklenmeyebilir
+        }
+    };
+
+    const requestBrowserNotifications = async () => {
+        if (typeof window === 'undefined' || !('Notification' in window)) {
+            setBrowserNotifPermission('unsupported');
+            return;
+        }
+        try {
+            const result = await Notification.requestPermission();
+            setBrowserNotifPermission(result);
+        } catch {
+            setBrowserNotifPermission(Notification.permission);
+        }
+    };
+
     /** Seçili yüksek sesli bildirim dosyasını (/order-alarm.wav veya /notification.mp3) çalar. */
     const playNotification = async (overrideVol?: number): Promise<boolean> => {
         const vol = Math.max(0, Math.min(1, overrideVol ?? volumeRef.current));
@@ -231,7 +312,7 @@ export default function Panel() {
 
         // Manuel testte her zaman taze Audio nesnesi oluştur; arka plan döngüsünde ortak elemanı kullan.
         const el = overrideVol !== undefined ? new Audio(alarmSoundRef.current) : getNotificationAudioEl();
-        if (!el) return false;
+        if (!el) return playSynthChime(vol);
 
         try {
             el.volume = vol;
@@ -241,6 +322,11 @@ export default function Panel() {
             setAudioBlocked(false);
             return true;
         } catch {
+            if (playSynthChime(vol)) {
+                audioUnlockedRef.current = true;
+                setAudioBlocked(false);
+                return true;
+            }
             setAudioBlocked(true);
             return false;
         }
@@ -250,6 +336,10 @@ export default function Panel() {
         setAudioEnabled(true);
         audioEnabledRef.current = true;
         setAudioBlocked(false);
+        getAudioContext();
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default' && playTest) {
+            void requestBrowserNotifications();
+        }
 
         const el = getNotificationAudioEl();
         if (!el) return;
@@ -299,7 +389,12 @@ export default function Panel() {
             if (!initialLoadRef.current) {
                 const newOrders = allOrders.filter(o => !prevOrdersRef.current.has(o.id) && !o.isManual && o.source !== 'admin');
                 if (newOrders.length > 0) {
-                    playNotification();
+                    void playNotification();
+                    notifyBrowserOrder(
+                        `${newOrders.length} Yeni Masa Siparişi!`,
+                        newOrders.map((o: any) => `Masa ${o.tableId}`).join(', '),
+                        `table-order-${newOrders[0].id}`,
+                    );
                 }
             } else {
                 initialLoadRef.current = false;
@@ -539,6 +634,12 @@ export default function Panel() {
                 if (fresh.length > 0) {
                     void playNotification();
                     setNewAppOrderCount((count) => count + fresh.length);
+                    const latest = fresh[0];
+                    notifyBrowserOrder(
+                        `${fresh.length} Yeni Uygulama Siparişi!`,
+                        `${latest.id} · ₺${Number(latest.total || 0).toFixed(2)} (${latest.type === 'pickup' ? 'Gel Al' : 'Paket Servis'})`,
+                        `app-order-${latest.id}`,
+                    );
                 }
             }
             appOrdersLoadedOnceRef.current = true;
@@ -746,14 +847,31 @@ export default function Panel() {
         return res;
     };
 
+    const isValidTimeHHMM = (value: string) => /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(value || '').trim());
+
     const saveAppRestaurant = async () => {
         if (!appBranchDraft) return;
+        const openTime = String(appBranchDraft.hours?.open || '').trim();
+        const closeTime = String(appBranchDraft.hours?.close || '').trim();
+        if (!isValidTimeHHMM(openTime) || !isValidTimeHHMM(closeTime)) {
+            setAppBranchError('Açılış ve kapanış saatlerini 24 saat biçiminde seçin (örn. 10:00 ve 23:00).');
+            return;
+        }
+        setAppBranchError(null);
         setAppAdminSaving(true);
         try {
-            const res = await callAppAdminAction('update_restaurant', appBranchDraft);
+            const payload = {
+                ...appBranchDraft,
+                hours: { open: openTime, close: closeTime },
+                deliveryFee: Math.max(0, Number(appBranchDraft.deliveryFee) || 0),
+                minOrder: Math.max(0, Number(appBranchDraft.minOrder) || 0),
+                freeDeliveryOver: Math.max(0, Number(appBranchDraft.freeDeliveryOver) || 0),
+                pickupReadyMinutes: Math.min(120, Math.max(5, Math.round(Number(appBranchDraft.pickupReadyMinutes) || 20))),
+            };
+            const res = await callAppAdminAction('update_restaurant', payload);
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
-                alert(data?.message || data?.error || 'Şube ayarları kaydedilemedi.');
+                setAppBranchError(data?.message || data?.error || 'Şube ayarları kaydedilemedi.');
             } else {
                 if (data?.restaurant) {
                     setAppBranchDraft({
@@ -764,15 +882,140 @@ export default function Panel() {
                 flashAppMsg('✅ Şube ayarları kaydedildi! Uygulama kısa sürede güncellenir.');
             }
         } catch {
-            alert('Sunucuya ulaşılamadı.');
+            setAppBranchError('Sunucuya ulaşılamadı.');
         } finally {
             setAppAdminSaving(false);
         }
     };
 
+    const slugifyAppId = (val: string) =>
+        normalizeText(String(val || ''))
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 48) || `item-${Math.random().toString(36).slice(2, 7)}`;
+
+    const handleAddAppCategory = () => {
+        if (!appMenuDraft) return;
+        const cleanName = newCategoryName.trim().slice(0, 60);
+        if (cleanName.length < 2) {
+            alert('Kategori adı en az 2 karakter olmalıdır.');
+            return;
+        }
+        let id = slugifyAppId(cleanName);
+        if (appMenuDraft.categories.some((c: any) => c.id === id)) {
+            id = `${id}-${appMenuDraft.categories.length + 1}`.slice(0, 48);
+        }
+        const nextCat = {
+            id,
+            name: cleanName,
+            shortName: cleanName.slice(0, 24),
+            image: '/images/kebaplar.jpg',
+            icon: 'restaurant',
+            order: appMenuDraft.categories.length + 1,
+            active: true,
+        };
+        setAppMenuDraft({
+            ...appMenuDraft,
+            categories: [...appMenuDraft.categories, nextCat],
+        });
+        setNewCategoryName('');
+        setAddingCategoryOpen(false);
+    };
+
+    const handleAddAppProduct = (categoryId: string) => {
+        if (!appMenuDraft) return;
+        let baseId = slugifyAppId(`urun-${Date.now().toString(36).slice(-4)}`);
+        while (appMenuDraft.products.some((p: any) => p.id === baseId)) {
+            baseId = `${baseId}-1`;
+        }
+        const newProd = {
+            id: baseId,
+            categoryId,
+            name: 'Yeni Ürün',
+            description: '',
+            price: 100,
+            oldPrice: null,
+            image: '/images/adana.jpg',
+            badge: null,
+            prepMinutes: 20,
+            calories: null,
+            spicy: false,
+            featured: false,
+            active: true,
+            extras: [],
+            removals: [],
+        };
+        setAppMenuDraft({
+            ...appMenuDraft,
+            products: [newProd, ...appMenuDraft.products],
+        });
+        setExpandedAppProductId(baseId);
+    };
+
+    const handleDeleteAppProduct = (prod: any) => {
+        if (!appMenuDraft) return;
+        if (!confirm(`"${prod.name}" ürününü uygulama menüsünden kaldırmak istiyor musunuz? (Kaydet butonuna basınca kalıcı olur)`)) return;
+        setAppMenuDraft({
+            ...appMenuDraft,
+            products: appMenuDraft.products.filter((p: any) => p.id !== prod.id),
+            campaigns: appMenuDraft.campaigns.filter((camp: any) => !(camp.type === 'product' && camp.targetId === prod.id)),
+        });
+        if (expandedAppProductId === prod.id) setExpandedAppProductId(null);
+    };
+
+    const handleDeleteAppCategory = (cat: any) => {
+        if (!appMenuDraft) return;
+        if (appMenuDraft.categories.length <= 1) {
+            alert('En az bir kategori kalmalıdır.');
+            return;
+        }
+        const catProducts = appMenuDraft.products.filter((p: any) => p.categoryId === cat.id);
+        const deletedProductIds = new Set(catProducts.map((p: any) => p.id));
+        const msg = catProducts.length > 0
+            ? `"${cat.name}" kategorisi ve içindeki ${catProducts.length} ürün kaldırılsın mı? (Kaydet deyince uygulanır)`
+            : `"${cat.name}" kategorisi silinsin mi?`;
+        if (!confirm(msg)) return;
+        setAppMenuDraft({
+            ...appMenuDraft,
+            categories: appMenuDraft.categories.filter((c: any) => c.id !== cat.id),
+            products: appMenuDraft.products.filter((p: any) => p.categoryId !== cat.id),
+            campaigns: appMenuDraft.campaigns.filter(
+                (camp: any) =>
+                    !(camp.type === 'category' && camp.targetId === cat.id) &&
+                    !(camp.type === 'product' && deletedProductIds.has(camp.targetId)),
+            ),
+        });
+    };
+
+    const moveAppCategory = (catIndex: number, dir: -1 | 1) => {
+        if (!appMenuDraft) return;
+        const cats = [...appMenuDraft.categories];
+        const targetIndex = catIndex + dir;
+        if (targetIndex < 0 || targetIndex >= cats.length) return;
+        const [moved] = cats.splice(catIndex, 1);
+        cats.splice(targetIndex, 0, moved);
+        setAppMenuDraft({
+            ...appMenuDraft,
+            categories: cats.map((c: any, idx: number) => ({ ...c, order: idx + 1 })),
+        });
+    };
+
     const saveAppMenu = async (overrideMenu?: { categories: any[]; products: any[]; campaigns: any[] }) => {
         const payload = overrideMenu ?? appMenuDraft;
         if (!payload) return;
+        const badCategory = payload.categories.find((c: any) => String(c?.name || '').trim().length < 2);
+        if (badCategory) {
+            alert('Lütfen tüm kategoriler için en az 2 karakterlik geçerli bir ad girin.');
+            return;
+        }
+        const badProduct = payload.products.find(
+            (p: any) => String(p?.name || '').trim().length < 2 || !Number.isFinite(Number(p?.price)) || Number(p?.price) <= 0,
+        );
+        if (badProduct) {
+            setExpandedAppProductId(badProduct.id);
+            alert(`"${badProduct.name || 'İsimsiz Ürün'}" için geçerli ürün adı (en az 2 harf) ve 0'dan büyük fiyat girin.`);
+            return;
+        }
         setAppAdminSaving(true);
         try {
             const res = await callAppAdminAction('update_menu', payload);
@@ -921,20 +1164,46 @@ export default function Panel() {
     };
 
     useEffect(() => {
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+            setBrowserNotifPermission(Notification.permission);
+        }
+    }, []);
+
+    useEffect(() => {
         if (!isAuthenticated) return;
         fetchAppOrders();
-        // Arka plan sekmesinde de sipariş sesi çalabilmesi için document.hidden iken yoklama durdurulmaz.
-        const tick = () => {
-            fetchAppOrders();
+        // Arka plan sekmesinde tarayıcı normal setInterval'ı yavaşlattığı için Web Worker zamanlayıcı + focus/visibility yenilemesi kullan.
+        const intervalMs = activeTab === 'app' ? 10000 : 15000;
+        let worker: Worker | null = null;
+        let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+        if (typeof Worker !== 'undefined') {
+            try {
+                const blob = new Blob([`setInterval(() => postMessage(1), ${intervalMs});`], { type: 'application/javascript' });
+                const blobUrl = URL.createObjectURL(blob);
+                worker = new Worker(blobUrl);
+                URL.revokeObjectURL(blobUrl);
+                worker.onmessage = () => fetchAppOrders();
+            } catch {
+                fallbackTimer = setInterval(() => fetchAppOrders(), intervalMs);
+            }
+        } else {
+            fallbackTimer = setInterval(() => fetchAppOrders(), intervalMs);
+        }
+        const onWake = () => {
+            if (!document.hidden) {
+                fetchAppOrders();
+                if (typeof window !== 'undefined' && 'Notification' in window) {
+                    setBrowserNotifPermission(Notification.permission);
+                }
+            }
         };
-        const timer = setInterval(tick, activeTab === 'app' ? 10000 : 15000);
-        const onVisible = () => {
-            if (!document.hidden) fetchAppOrders();
-        };
-        document.addEventListener('visibilitychange', onVisible);
+        document.addEventListener('visibilitychange', onWake);
+        window.addEventListener('focus', onWake);
         return () => {
-            clearInterval(timer);
-            document.removeEventListener('visibilitychange', onVisible);
+            worker?.terminate();
+            if (fallbackTimer) clearInterval(fallbackTimer);
+            document.removeEventListener('visibilitychange', onWake);
+            window.removeEventListener('focus', onWake);
         };
     }, [activeTab, isAuthenticated]);
 
@@ -1225,20 +1494,35 @@ export default function Panel() {
             }
             
             // Pusher tetiklemesi sessizce başarısız olabildiği için yedek yoklamayı
-            // arka planda da çalıştırıyoruz (rev kontrollü olduğu için değişiklik yoksa 204 döner).
-            const fallbackInterval = setInterval(() => {
-                fetchAdminData();
-            }, 15000);
+            // Web Worker zamanlayıcı ile arka planda da kesintisiz çalıştırıyoruz.
+            let tableWorker: Worker | null = null;
+            let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+            if (typeof Worker !== 'undefined') {
+                try {
+                    const blob = new Blob([`setInterval(() => postMessage(1), 15000);`], { type: 'application/javascript' });
+                    const blobUrl = URL.createObjectURL(blob);
+                    tableWorker = new Worker(blobUrl);
+                    URL.revokeObjectURL(blobUrl);
+                    tableWorker.onmessage = () => fetchAdminData();
+                } catch {
+                    fallbackInterval = setInterval(() => fetchAdminData(), 15000);
+                }
+            } else {
+                fallbackInterval = setInterval(() => fetchAdminData(), 15000);
+            }
 
             const onVisibilityChange = () => {
                 if (!document.hidden) fetchAdminData();
             };
             document.addEventListener('visibilitychange', onVisibilityChange);
+            window.addEventListener('focus', onVisibilityChange);
 
             return () => {
                 cancelled = true;
-                clearInterval(fallbackInterval);
+                tableWorker?.terminate();
+                if (fallbackInterval) clearInterval(fallbackInterval);
                 document.removeEventListener('visibilitychange', onVisibilityChange);
+                window.removeEventListener('focus', onVisibilityChange);
                 if (adminDebounceRef.current) clearTimeout(adminDebounceRef.current);
                 pusher.unsubscribe('admin-channel');
             };
@@ -1724,6 +2008,19 @@ export default function Panel() {
 
         lines.push(SEP);
         lines.push(norm(`Odeme: ${paymentLabel(order.payment)}`) + LF);
+        if (Number(order.discount) > 0 || order.promoCode || (isDelivery && Number(order.deliveryFee) > 0)) {
+            lines.push(`Ara Toplam: ${Number(order.subtotal || 0).toFixed(2)} TL` + LF);
+        }
+        if (Number(order.discount) > 0) {
+            const discTag = order.promoCode
+                ? ` (${norm(order.promoCode)})`
+                : order.type === 'pickup'
+                    ? ' (Gel Al %10)'
+                    : ' (Kampanya)';
+            lines.push(norm(`Indirim${discTag}: -${Number(order.discount).toFixed(2)} TL`) + LF);
+        } else if (order.promoCode) {
+            lines.push(norm(`Kod: ${order.promoCode}`) + LF);
+        }
         if (isDelivery && Number(order.deliveryFee) > 0) {
             lines.push(`Teslimat: ${Number(order.deliveryFee).toFixed(2)} TL` + LF);
         }
@@ -1859,6 +2156,17 @@ export default function Panel() {
                                 )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
+                                {browserNotifPermission === 'default' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => void requestBrowserNotifications()}
+                                        className="px-2.5 h-10 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
+                                        title="Arka planda masaüstü/mobil tarayıcı bildirimi al"
+                                    >
+                                        <i className="fa-solid fa-bell"></i>
+                                        <span className="hidden sm:inline">Bildirim Aç</span>
+                                    </button>
+                                )}
                                 <button onClick={() => setActiveTab('settings')} className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${activeTab === 'settings' ? 'bg-brand-red text-white' : 'bg-gray-800 text-white hover:bg-gray-700'}`} title="Ayarlar">
                                     <i className="fa-solid fa-gear"></i>
                                 </button>
@@ -2747,22 +3055,28 @@ export default function Panel() {
                                                 </select>
                                             </div>
                                             <div>
-                                                <label className="block text-xs font-bold text-gray-600 mb-1">Açılış Saati</label>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Açılış Saati (24s)</label>
                                                 <input
-                                                    type="text"
-                                                    value={appBranchDraft.hours?.open || ''}
-                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, hours: { ...(appBranchDraft.hours || {}), open: e.target.value } })}
-                                                    placeholder="10:00"
+                                                    type="time"
+                                                    required
+                                                    value={isValidTimeHHMM(appBranchDraft.hours?.open || '') ? appBranchDraft.hours.open : ''}
+                                                    onChange={(e) => {
+                                                        setAppBranchError(null);
+                                                        setAppBranchDraft({ ...appBranchDraft, hours: { ...(appBranchDraft.hours || {}), open: e.target.value } });
+                                                    }}
                                                     className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
                                                 />
                                             </div>
                                             <div>
-                                                <label className="block text-xs font-bold text-gray-600 mb-1">Kapanış Saati</label>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Kapanış Saati (24s)</label>
                                                 <input
-                                                    type="text"
-                                                    value={appBranchDraft.hours?.close || ''}
-                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, hours: { ...(appBranchDraft.hours || {}), close: e.target.value } })}
-                                                    placeholder="23:00"
+                                                    type="time"
+                                                    required
+                                                    value={isValidTimeHHMM(appBranchDraft.hours?.close || '') ? appBranchDraft.hours.close : ''}
+                                                    onChange={(e) => {
+                                                        setAppBranchError(null);
+                                                        setAppBranchDraft({ ...appBranchDraft, hours: { ...(appBranchDraft.hours || {}), close: e.target.value } });
+                                                    }}
                                                     className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
                                                 />
                                             </div>
@@ -2998,6 +3312,13 @@ export default function Panel() {
                                                 </div>
                                             </div>
                                         </div>
+
+                                        {appBranchError && (
+                                            <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-3.5 py-2.5 text-xs sm:text-sm font-bold flex items-center gap-2">
+                                                <i className="fa-solid fa-circle-exclamation shrink-0"></i>
+                                                <span>{appBranchError}</span>
+                                            </div>
+                                        )}
 
                                         <div className="flex justify-end">
                                             <button
@@ -3569,108 +3890,609 @@ export default function Panel() {
 
                         {appSubTab === 'menu' && (
                             <div className="space-y-4 animate-fade-in">
-                                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
-                                    <div className="space-y-1">
+                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
+                                    <div className="space-y-1 min-w-0">
                                         <p className="text-sm text-gray-600">
-                                            Uygulamadaki ürün fiyatlarını, görünürlüğünü ve <strong>Çok Sevilenler</strong> vitrinini düzenleyin.
+                                            Mobil uygulama kategorilerini, ürünlerini, fiyatlarını, <strong>Ekstra / Seçenek Kutucuklarını</strong> ve <strong>Çok Sevilenler</strong> vitrinini buradan yönetin.
                                         </p>
                                         {appMenuDraft && (
                                             <p className="text-xs font-bold text-amber-700">
                                                 <i className="fa-solid fa-star text-amber-500 mr-1"></i>
-                                                Çok Sevilen seçili: {(appMenuDraft.products || []).filter((p: any) => p.featured).length} ürün (uygulamada en fazla ilk 8 görünür)
+                                                Çok Sevilen seçili: {(appMenuDraft.products || []).filter((p: any) => p.featured).length} ürün (en fazla ilk 8 görünür)
                                             </p>
                                         )}
                                     </div>
                                     <div className="flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={!appMenuDraft || (appMenuDraft.categories?.length || 0) >= 30}
+                                            onClick={() => setAddingCategoryOpen((v) => !v)}
+                                            className="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-3.5 py-2 rounded-lg text-xs sm:text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            <i className="fa-solid fa-folder-plus mr-1.5"></i>
+                                            Yeni Kategori
+                                        </button>
+                                        {appMenuDraft?.categories?.length > 0 && (
+                                            <button
+                                                type="button"
+                                                disabled={(appMenuDraft.products?.length || 0) >= 300}
+                                                onClick={() => handleAddAppProduct(appMenuDraft.categories[0].id)}
+                                                className="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3.5 py-2 rounded-lg text-xs sm:text-sm transition-colors disabled:opacity-50"
+                                            >
+                                                <i className="fa-solid fa-plus mr-1.5"></i>
+                                                Yeni Ürün Ekle
+                                            </button>
+                                        )}
                                         {menuData && (
                                             <button
                                                 onClick={syncFromWebMenu}
                                                 disabled={appAdminSaving || !appMenuDraft}
-                                                className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                                className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-3.5 py-2 rounded-lg text-xs sm:text-sm transition-colors disabled:opacity-50"
+                                                title="sbaspava.com QR menüsündeki yeni ürün ve fiyatları mevcut opsiyonları bozmadan aktar"
                                             >
                                                 <i className="fa-solid fa-arrows-rotate mr-1.5"></i>
-                                                sbaspava.com Menüsünü Uygulamaya Aktar
+                                                QR Menüden Eşitle
                                             </button>
                                         )}
                                         <button
                                             onClick={() => saveAppMenu()}
                                             disabled={appAdminSaving || !appMenuDraft}
-                                            className="bg-brand-red hover:bg-brand-dark text-white font-bold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                            className="bg-brand-red hover:bg-brand-dark text-white font-bold px-5 py-2 rounded-lg text-xs sm:text-sm transition-colors disabled:opacity-50"
                                         >
                                             {appAdminSaving ? 'Kaydediliyor...' : 'Menüyü Kaydet'}
                                         </button>
                                     </div>
                                 </div>
 
+                                {addingCategoryOpen && appMenuDraft && (
+                                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                                        <input
+                                            type="text"
+                                            value={newCategoryName}
+                                            onChange={(e) => setNewCategoryName(e.target.value)}
+                                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddAppCategory(); } }}
+                                            placeholder="Yeni kategori adı (Örn: Salatalar, Soğuk İçecekler)"
+                                            className="flex-1 min-w-0 bg-white border border-amber-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                        />
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={handleAddAppCategory}
+                                                className="bg-brand-red hover:bg-brand-dark text-white font-bold px-4 py-2 rounded-lg text-xs sm:text-sm"
+                                            >
+                                                Ekle
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => { setAddingCategoryOpen(false); setNewCategoryName(''); }}
+                                                className="bg-white border border-gray-300 text-gray-600 font-bold px-3 py-2 rounded-lg text-xs sm:text-sm"
+                                            >
+                                                Vazgeç
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
                                 {appMenuDraft ? (
                                     <div className="space-y-4">
-                                        {appMenuDraft.categories.map((cat: any) => {
+                                        {appMenuDraft.categories.map((cat: any, cIdx: number) => {
                                             const items = appMenuDraft.products.filter((p: any) => p.categoryId === cat.id);
-                                            if (items.length === 0) return null;
+                                            const updateCat = (patch: Record<string, unknown>) => {
+                                                setAppMenuDraft({
+                                                    ...appMenuDraft,
+                                                    categories: appMenuDraft.categories.map((c: any) =>
+                                                        c.id === cat.id ? { ...c, ...patch } : c
+                                                    ),
+                                                });
+                                            };
+                                            const updateProd = (prodId: string, patch: Record<string, unknown>) => {
+                                                setAppMenuDraft({
+                                                    ...appMenuDraft,
+                                                    products: appMenuDraft.products.map((p: any) =>
+                                                        p.id === prodId ? { ...p, ...patch } : p
+                                                    ),
+                                                });
+                                            };
+
                                             return (
-                                                <div key={cat.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3">
-                                                    <h3 className="text-lg font-black text-gray-800 border-b pb-2">{cat.name}</h3>
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                        {items.map((prod: any) => (
-                                                            <div key={prod.id} className={`p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${prod.active === false ? 'bg-gray-50 opacity-60 border-gray-200' : 'bg-gray-50/60 border-gray-200'}`}>
-                                                                <div className="min-w-0 flex-1">
-                                                                    <p className="font-bold text-gray-900 break-words sm:truncate">{prod.name}</p>
-                                                                    <div className="flex flex-wrap items-center gap-3 mt-1">
-                                                                        <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
-                                                                            <input
-                                                                                type="checkbox"
-                                                                                checked={prod.active !== false}
-                                                                                onChange={(e) => {
-                                                                                    setAppMenuDraft({
-                                                                                        ...appMenuDraft,
-                                                                                        products: appMenuDraft.products.map((p: any) =>
-                                                                                            p.id === prod.id ? { ...p, active: e.target.checked } : p
-                                                                                        ),
-                                                                                    });
-                                                                                }}
-                                                                                className="accent-brand-red"
-                                                                            />
-                                                                            Satışta
-                                                                        </label>
-                                                                        <label className={`inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer px-2 py-0.5 rounded-full border ${prod.featured ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-gray-500 border-gray-200'}`}>
-                                                                            <input
-                                                                                type="checkbox"
-                                                                                checked={Boolean(prod.featured)}
-                                                                                onChange={(e) => {
-                                                                                    setAppMenuDraft({
-                                                                                        ...appMenuDraft,
-                                                                                        products: appMenuDraft.products.map((p: any) =>
-                                                                                            p.id === prod.id ? { ...p, featured: e.target.checked } : p
-                                                                                        ),
-                                                                                    });
-                                                                                }}
-                                                                                className="accent-amber-500"
-                                                                            />
-                                                                            <i className={`fa-solid fa-star text-[10px] ${prod.featured ? 'text-amber-500' : 'text-gray-400'}`}></i>
-                                                                            Çok Sevilen
-                                                                        </label>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="flex items-center gap-2 shrink-0">
+                                                <div key={cat.id} className="bg-white border border-gray-200 rounded-xl p-3.5 sm:p-4 shadow-sm space-y-3">
+                                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b pb-3">
+                                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                                            {cat.image && (
+                                                                <img
+                                                                    src={cat.image}
+                                                                    alt={cat.name}
+                                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                                    className="w-10 h-10 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-100"
+                                                                />
+                                                            )}
+                                                            <div className="min-w-0 flex-1 space-y-1">
+                                                                <div className="flex items-center gap-2">
                                                                     <input
-                                                                        type="number"
-                                                                        value={prod.price ?? ''}
-                                                                        onChange={(e) => {
-                                                                            const val = Number(e.target.value);
-                                                                            setAppMenuDraft({
-                                                                                ...appMenuDraft,
-                                                                                products: appMenuDraft.products.map((p: any) =>
-                                                                                    p.id === prod.id ? { ...p, price: Number.isFinite(val) ? val : 0 } : p
-                                                                                ),
-                                                                            });
-                                                                        }}
-                                                                        className="w-24 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                        type="text"
+                                                                        value={cat.name || ''}
+                                                                        onChange={(e) => updateCat({ name: e.target.value, shortName: e.target.value.slice(0, 24) })}
+                                                                        className="min-w-0 flex-1 text-base sm:text-lg font-black text-gray-800 bg-gray-50 border border-gray-200 focus:border-brand-red outline-none rounded-lg px-2.5 py-1"
+                                                                        placeholder="Kategori Adı"
                                                                     />
-                                                                    <span className="text-xs font-bold text-gray-500">TL</span>
+                                                                    <label className="inline-flex items-center gap-1 text-xs font-bold text-gray-600 cursor-pointer shrink-0">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={cat.active !== false}
+                                                                            onChange={(e) => updateCat({ active: e.target.checked })}
+                                                                            className="accent-brand-red"
+                                                                        />
+                                                                        Aktif
+                                                                    </label>
+                                                                </div>
+                                                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                                                    <input
+                                                                        type="text"
+                                                                        value={cat.image || ''}
+                                                                        onChange={(e) => updateCat({ image: e.target.value })}
+                                                                        placeholder="/images/kebaplar.jpg"
+                                                                        className="flex-1 min-w-[140px] bg-gray-50 border border-gray-200 rounded px-2 py-1 text-[11px] font-semibold text-gray-700"
+                                                                    />
+                                                                    <label className="cursor-pointer bg-gray-800 hover:bg-gray-900 text-white font-bold px-2.5 py-1 rounded inline-flex items-center gap-1 shrink-0">
+                                                                        {uploadingImage === `app-cat-${cat.id}` ? (
+                                                                            <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                                                        ) : (
+                                                                            <i className="fa-solid fa-camera"></i>
+                                                                        )}
+                                                                        <span>Kategori Görseli</span>
+                                                                        <input
+                                                                            type="file"
+                                                                            accept="image/*"
+                                                                            className="hidden"
+                                                                            disabled={uploadingImage === `app-cat-${cat.id}`}
+                                                                            onChange={async (e) => {
+                                                                                const file = e.target.files?.[0];
+                                                                                e.target.value = '';
+                                                                                if (!file) return;
+                                                                                const url = await uploadImageToImgbb(`app-cat-${cat.id}`, file);
+                                                                                if (url) updateCat({ image: url });
+                                                                            }}
+                                                                        />
+                                                                    </label>
                                                                 </div>
                                                             </div>
-                                                        ))}
+                                                        </div>
+                                                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleAddAppProduct(cat.id)}
+                                                                className="bg-brand-red/10 hover:bg-brand-red/20 text-brand-red font-bold text-xs px-2.5 py-1.5 rounded-lg transition-colors"
+                                                            >
+                                                                + Ürün Ekle
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={cIdx === 0}
+                                                                onClick={() => moveAppCategory(cIdx, -1)}
+                                                                className="w-7 h-7 bg-gray-100 hover:bg-gray-200 rounded text-gray-600 text-xs disabled:opacity-30"
+                                                                title="Yukarı taşı"
+                                                            >
+                                                                <i className="fa-solid fa-chevron-up"></i>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={cIdx === appMenuDraft.categories.length - 1}
+                                                                onClick={() => moveAppCategory(cIdx, 1)}
+                                                                className="w-7 h-7 bg-gray-100 hover:bg-gray-200 rounded text-gray-600 text-xs disabled:opacity-30"
+                                                                title="Aşağı taşı"
+                                                            >
+                                                                <i className="fa-solid fa-chevron-down"></i>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteAppCategory(cat)}
+                                                                className="w-7 h-7 bg-transparent hover:bg-red-50 text-gray-400 hover:text-red-600 rounded text-xs"
+                                                                title="Kategoriyi sil"
+                                                            >
+                                                                <i className="fa-solid fa-trash-can"></i>
+                                                            </button>
+                                                        </div>
                                                     </div>
+
+                                                    {items.length === 0 ? (
+                                                        <div className="text-center py-4 bg-gray-50 rounded-lg border border-dashed border-gray-200 text-xs text-gray-500">
+                                                            Bu kategoride henüz ürün yok. Yukarıdan <strong>+ Ürün Ekle</strong> ile ekleyebilirsiniz.
+                                                        </div>
+                                                    ) : (
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                            {items.map((prod: any) => {
+                                                                const isExpanded = expandedAppProductId === prod.id;
+                                                                const extras: any[] = Array.isArray(prod.extras) ? prod.extras : [];
+                                                                const removals: string[] = Array.isArray(prod.removals) ? prod.removals : [];
+                                                                const draftEx = newExtraDraft[prod.id] || { name: '', price: '' };
+                                                                const draftRem = newRemovalDraft[prod.id] || '';
+                                                                const addQuickExtra = (idHint: string, name: string, price: number) => {
+                                                                    if (extras.some((ex) => ex.id === idHint || normalizeText(ex.name) === normalizeText(name))) return;
+                                                                    updateProd(prod.id, { extras: [...extras, { id: idHint, name, price }] });
+                                                                };
+
+                                                                return (
+                                                                    <div key={prod.id} className={`p-3 rounded-lg border space-y-2.5 ${prod.active === false ? 'bg-gray-50 opacity-75 border-gray-200' : 'bg-gray-50/70 border-gray-200'} ${isExpanded ? 'md:col-span-2 ring-1 ring-brand-red/30 bg-white' : ''}`}>
+                                                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                                                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                                                                <img
+                                                                                    src={prod.image || '/images/adana.jpg'}
+                                                                                    alt={prod.name}
+                                                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                                                    className="w-12 h-12 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-100"
+                                                                                />
+                                                                                <div className="min-w-0 flex-1">
+                                                                                    <p className="font-bold text-gray-900 break-words sm:truncate">{prod.name}</p>
+                                                                                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                                                                                        <label className="inline-flex items-center gap-1 text-xs text-gray-600 cursor-pointer">
+                                                                                            <input
+                                                                                                type="checkbox"
+                                                                                                checked={prod.active !== false}
+                                                                                                onChange={(e) => updateProd(prod.id, { active: e.target.checked })}
+                                                                                                className="accent-brand-red"
+                                                                                            />
+                                                                                            Satışta
+                                                                                        </label>
+                                                                                        <label className={`inline-flex items-center gap-1 text-xs font-bold cursor-pointer px-2 py-0.5 rounded-full border ${prod.featured ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-gray-500 border-gray-200'}`}>
+                                                                                            <input
+                                                                                                type="checkbox"
+                                                                                                checked={Boolean(prod.featured)}
+                                                                                                onChange={(e) => updateProd(prod.id, { featured: e.target.checked })}
+                                                                                                className="accent-amber-500"
+                                                                                            />
+                                                                                            <i className={`fa-solid fa-star text-[10px] ${prod.featured ? 'text-amber-500' : 'text-gray-400'}`}></i>
+                                                                                            Çok Sevilen
+                                                                                        </label>
+                                                                                        <span className="text-[11px] font-semibold text-gray-500">
+                                                                                            {extras.length} seçenek · {removals.length} çıkarılacak
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </div>
+                                                                            </div>
+
+                                                                            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+                                                                                <div className="flex items-center gap-1.5">
+                                                                                    <input
+                                                                                        type="number"
+                                                                                        min="1"
+                                                                                        value={prod.price ?? ''}
+                                                                                        onChange={(e) => {
+                                                                                            const val = Number(e.target.value);
+                                                                                            updateProd(prod.id, { price: Number.isFinite(val) ? val : 0 });
+                                                                                        }}
+                                                                                        className="w-20 sm:w-24 bg-white border border-gray-300 rounded-lg px-2 py-1.5 text-sm font-bold text-gray-900"
+                                                                                    />
+                                                                                    <span className="text-xs font-bold text-gray-500">TL</span>
+                                                                                </div>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => setExpandedAppProductId(isExpanded ? null : prod.id)}
+                                                                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${isExpanded ? 'bg-brand-red text-white border-brand-red' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'}`}
+                                                                                >
+                                                                                    <i className={`fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-sliders'} mr-1`}></i>
+                                                                                    {isExpanded ? 'Kapat' : 'Düzenle & Opsiyon'}
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleDeleteAppProduct(prod)}
+                                                                                    className="p-1.5 text-gray-400 hover:text-red-600 rounded"
+                                                                                    title="Ürünü Sil"
+                                                                                >
+                                                                                    <i className="fa-solid fa-trash-can text-xs"></i>
+                                                                                </button>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        {isExpanded && (
+                                                                            <div className="pt-3 border-t border-gray-200 space-y-4">
+                                                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                                                    <div>
+                                                                                        <label className="block text-[11px] font-bold text-gray-500 mb-1">Ürün Adı</label>
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={prod.name || ''}
+                                                                                            onChange={(e) => updateProd(prod.id, { name: e.target.value })}
+                                                                                            className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                                        />
+                                                                                    </div>
+                                                                                    <div>
+                                                                                        <label className="block text-[11px] font-bold text-gray-500 mb-1">Kategori</label>
+                                                                                        <select
+                                                                                            value={prod.categoryId || ''}
+                                                                                            onChange={(e) => updateProd(prod.id, { categoryId: e.target.value })}
+                                                                                            className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                                        >
+                                                                                            {appMenuDraft.categories.map((c: any) => (
+                                                                                                <option key={c.id} value={c.id}>{c.name}</option>
+                                                                                            ))}
+                                                                                        </select>
+                                                                                    </div>
+                                                                                    <div>
+                                                                                        <label className="block text-[11px] font-bold text-gray-500 mb-1">Rozet (İsteğe bağlı)</label>
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={prod.badge || ''}
+                                                                                            onChange={(e) => updateProd(prod.id, { badge: e.target.value || null })}
+                                                                                            placeholder="Şefin Seçimi / Çok Satan"
+                                                                                            className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                                        />
+                                                                                    </div>
+                                                                                    <div className="sm:col-span-2">
+                                                                                        <label className="block text-[11px] font-bold text-gray-500 mb-1">Açıklama</label>
+                                                                                        <textarea
+                                                                                            rows={2}
+                                                                                            value={prod.description || ''}
+                                                                                            onChange={(e) => updateProd(prod.id, { description: e.target.value })}
+                                                                                            placeholder="İçerik ve servis bilgisi..."
+                                                                                            className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-800"
+                                                                                        />
+                                                                                    </div>
+                                                                                    <div className="grid grid-cols-3 gap-2">
+                                                                                        <div>
+                                                                                            <label className="block text-[11px] font-bold text-gray-500 mb-1">Eski Fiyat</label>
+                                                                                            <input
+                                                                                                type="number"
+                                                                                                value={prod.oldPrice ?? ''}
+                                                                                                onChange={(e) => updateProd(prod.id, { oldPrice: e.target.value ? Number(e.target.value) : null })}
+                                                                                                placeholder="Yok"
+                                                                                                className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2 py-1.5 text-xs font-bold text-gray-900"
+                                                                                            />
+                                                                                        </div>
+                                                                                        <div>
+                                                                                            <label className="block text-[11px] font-bold text-gray-500 mb-1">Hazırlık (dk)</label>
+                                                                                            <input
+                                                                                                type="number"
+                                                                                                min="1"
+                                                                                                value={prod.prepMinutes ?? 20}
+                                                                                                onChange={(e) => updateProd(prod.id, { prepMinutes: Number(e.target.value) || 20 })}
+                                                                                                className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2 py-1.5 text-xs font-bold text-gray-900"
+                                                                                            />
+                                                                                        </div>
+                                                                                        <div>
+                                                                                            <label className="block text-[11px] font-bold text-gray-500 mb-1">Kalori</label>
+                                                                                            <input
+                                                                                                type="number"
+                                                                                                value={prod.calories ?? ''}
+                                                                                                onChange={(e) => updateProd(prod.id, { calories: e.target.value ? Number(e.target.value) : null })}
+                                                                                                placeholder="—"
+                                                                                                className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2 py-1.5 text-xs font-bold text-gray-900"
+                                                                                            />
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-2">
+                                                                                        <label className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-lg cursor-pointer shrink-0">
+                                                                                            <input
+                                                                                                type="checkbox"
+                                                                                                checked={Boolean(prod.spicy)}
+                                                                                                onChange={(e) => updateProd(prod.id, { spicy: e.target.checked })}
+                                                                                                className="accent-brand-red"
+                                                                                            />
+                                                                                            <i className="fa-solid fa-fire"></i> Acılı Ürün İşareti
+                                                                                        </label>
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={prod.image || ''}
+                                                                                            onChange={(e) => updateProd(prod.id, { image: e.target.value })}
+                                                                                            placeholder="Görsel URL veya /images/adana.jpg"
+                                                                                            className="flex-1 min-w-[160px] bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-800"
+                                                                                        />
+                                                                                        <label className="cursor-pointer bg-gray-800 hover:bg-gray-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 shrink-0">
+                                                                                            {uploadingImage === `app-prod-${prod.id}` ? (
+                                                                                                <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                                                                            ) : (
+                                                                                                <i className="fa-solid fa-camera"></i>
+                                                                                            )}
+                                                                                            <span>Görsel Yükle</span>
+                                                                                            <input
+                                                                                                type="file"
+                                                                                                accept="image/*"
+                                                                                                className="hidden"
+                                                                                                disabled={uploadingImage === `app-prod-${prod.id}`}
+                                                                                                onChange={async (e) => {
+                                                                                                    const file = e.target.files?.[0];
+                                                                                                    e.target.value = '';
+                                                                                                    if (!file) return;
+                                                                                                    const url = await uploadImageToImgbb(`app-prod-${prod.id}`, file);
+                                                                                                    if (url) updateProd(prod.id, { image: url });
+                                                                                                }}
+                                                                                            />
+                                                                                        </label>
+                                                                                    </div>
+                                                                                </div>
+
+                                                                                {/* Alt Kutucuklar #1: Ekstra / Tercih Seçenekleri */}
+                                                                                <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2.5">
+                                                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                                        <span className="text-xs font-black text-gray-800">
+                                                                                            <i className="fa-solid fa-square-check text-brand-red mr-1.5"></i>
+                                                                                            Ekstra / Tercih Kutucukları (0 TL = Ücretsiz seçim)
+                                                                                        </span>
+                                                                                        <div className="flex flex-wrap gap-1.5">
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => addQuickExtra('porsiyon-15', '1.5 Porsiyon', Math.round((Number(prod.price) || 0) * 0.5))}
+                                                                                                className="text-[11px] font-bold bg-white hover:bg-gray-100 border border-gray-300 px-2 py-1 rounded"
+                                                                                            >
+                                                                                                + 1.5 Porsiyon
+                                                                                            </button>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => addQuickExtra('acili', 'Acılı olsun', 0)}
+                                                                                                className="text-[11px] font-bold bg-white hover:bg-gray-100 border border-gray-300 px-2 py-1 rounded"
+                                                                                            >
+                                                                                                + Acılı
+                                                                                            </button>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => addQuickExtra('durum', 'Dürüm olarak hazırla', 0)}
+                                                                                                className="text-[11px] font-bold bg-white hover:bg-gray-100 border border-gray-300 px-2 py-1 rounded"
+                                                                                            >
+                                                                                                + Dürüm
+                                                                                            </button>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => addQuickExtra('ekstra-lavas', 'Ekstra sıcak lavaş', 20)}
+                                                                                                className="text-[11px] font-bold bg-white hover:bg-gray-100 border border-gray-300 px-2 py-1 rounded"
+                                                                                            >
+                                                                                                + Lavaş
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    {extras.length > 0 && (
+                                                                                        <div className="space-y-1.5">
+                                                                                            {extras.map((ex: any, exIdx: number) => (
+                                                                                                <div key={`${ex.id}-${exIdx}`} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                                                                                                    <input
+                                                                                                        type="text"
+                                                                                                        value={ex.name || ''}
+                                                                                                        onChange={(e) => {
+                                                                                                            const nextExtras = extras.map((entry, idx) =>
+                                                                                                                idx === exIdx ? { ...entry, name: e.target.value } : entry
+                                                                                                            );
+                                                                                                            updateProd(prod.id, { extras: nextExtras });
+                                                                                                        }}
+                                                                                                        placeholder="Seçenek adı"
+                                                                                                        className="flex-1 min-w-[140px] bg-white border border-gray-300 rounded px-2.5 py-1 text-xs font-bold text-gray-800"
+                                                                                                    />
+                                                                                                    <div className="flex items-center gap-1 shrink-0">
+                                                                                                        <input
+                                                                                                            type="number"
+                                                                                                            min="0"
+                                                                                                            value={ex.price ?? 0}
+                                                                                                            onChange={(e) => {
+                                                                                                                const val = Math.max(0, Number(e.target.value) || 0);
+                                                                                                                const nextExtras = extras.map((entry, idx) =>
+                                                                                                                    idx === exIdx ? { ...entry, price: val } : entry
+                                                                                                                );
+                                                                                                                updateProd(prod.id, { extras: nextExtras });
+                                                                                                            }}
+                                                                                                            className="w-20 bg-white border border-gray-300 rounded px-2 py-1 text-xs font-bold text-gray-800"
+                                                                                                        />
+                                                                                                        <span className="text-[11px] font-bold text-gray-500">TL</span>
+                                                                                                        <button
+                                                                                                            type="button"
+                                                                                                            onClick={() => updateProd(prod.id, { extras: extras.filter((_, idx) => idx !== exIdx) })}
+                                                                                                            className="text-red-500 hover:text-red-700 px-1.5 py-1 text-xs font-bold"
+                                                                                                            title="Seçeneği sil"
+                                                                                                        >
+                                                                                                            ×
+                                                                                                        </button>
+                                                                                                    </div>
+                                                                                                </div>
+                                                                                            ))}
+                                                                                        </div>
+                                                                                    )}
+                                                                                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1">
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={draftEx.name}
+                                                                                            onChange={(e) => setNewExtraDraft({ ...newExtraDraft, [prod.id]: { ...draftEx, name: e.target.value } })}
+                                                                                            placeholder="Yeni seçenek (Örn: Kaşar peynirli)"
+                                                                                            className="flex-1 min-w-[140px] bg-white border border-gray-300 rounded px-2.5 py-1.5 text-xs font-semibold text-gray-800"
+                                                                                        />
+                                                                                        <input
+                                                                                            type="number"
+                                                                                            min="0"
+                                                                                            value={draftEx.price}
+                                                                                            onChange={(e) => setNewExtraDraft({ ...newExtraDraft, [prod.id]: { ...draftEx, price: e.target.value } })}
+                                                                                            placeholder="Ek TL (0=ücretsiz)"
+                                                                                            className="w-28 bg-white border border-gray-300 rounded px-2.5 py-1.5 text-xs font-semibold text-gray-800"
+                                                                                        />
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() => {
+                                                                                                const nm = draftEx.name.trim();
+                                                                                                if (!nm) return;
+                                                                                                const pr = Math.max(0, Number(draftEx.price) || 0);
+                                                                                                let exId = slugifyAppId(nm);
+                                                                                                if (extras.some((ex) => ex.id === exId)) exId = `${exId}-${extras.length + 1}`;
+                                                                                                updateProd(prod.id, { extras: [...extras, { id: exId, name: nm, price: pr }] });
+                                                                                                setNewExtraDraft({ ...newExtraDraft, [prod.id]: { name: '', price: '' } });
+                                                                                            }}
+                                                                                            className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-3 py-1.5 rounded text-xs shrink-0"
+                                                                                        >
+                                                                                            + Ekle
+                                                                                        </button>
+                                                                                    </div>
+                                                                                </div>
+
+                                                                                {/* Alt Kutucuklar #2: Çıkarılabilir Malzemeler */}
+                                                                                <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2.5">
+                                                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                                        <span className="text-xs font-black text-gray-800">
+                                                                                            <i className="fa-solid fa-ban text-gray-500 mr-1.5"></i>
+                                                                                            Çıkarılabilecek Malzemeler
+                                                                                        </span>
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() => {
+                                                                                                const merged = Array.from(new Set([...removals, 'Soğan', 'Domates', 'Maydanoz', 'Biber']));
+                                                                                                updateProd(prod.id, { removals: merged });
+                                                                                            }}
+                                                                                            className="text-[11px] font-bold bg-white hover:bg-gray-100 border border-gray-300 px-2 py-1 rounded"
+                                                                                        >
+                                                                                            + Standart Garnitür Ekle
+                                                                                        </button>
+                                                                                    </div>
+                                                                                    {removals.length > 0 && (
+                                                                                        <div className="flex flex-wrap gap-1.5">
+                                                                                            {removals.map((rem, rIdx) => (
+                                                                                                <span key={`${rem}-${rIdx}`} className="inline-flex items-center gap-1.5 bg-white border border-gray-300 rounded-full px-2.5 py-0.5 text-xs font-bold text-gray-700">
+                                                                                                    {rem}
+                                                                                                    <button
+                                                                                                        type="button"
+                                                                                                        onClick={() => updateProd(prod.id, { removals: removals.filter((_, idx) => idx !== rIdx) })}
+                                                                                                        className="text-red-500 hover:text-red-700 font-black"
+                                                                                                        title="Kaldır"
+                                                                                                    >
+                                                                                                        ×
+                                                                                                    </button>
+                                                                                                </span>
+                                                                                            ))}
+                                                                                        </div>
+                                                                                    )}
+                                                                                    <div className="flex items-center gap-2">
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={draftRem}
+                                                                                            onChange={(e) => setNewRemovalDraft({ ...newRemovalDraft, [prod.id]: e.target.value })}
+                                                                                            onKeyDown={(e) => {
+                                                                                                if (e.key === 'Enter') {
+                                                                                                    e.preventDefault();
+                                                                                                    const val = draftRem.trim();
+                                                                                                    if (!val) return;
+                                                                                                    if (!removals.some((r) => normalizeText(r) === normalizeText(val))) {
+                                                                                                        updateProd(prod.id, { removals: [...removals, val] });
+                                                                                                    }
+                                                                                                    setNewRemovalDraft({ ...newRemovalDraft, [prod.id]: '' });
+                                                                                                }
+                                                                                            }}
+                                                                                            placeholder="Çıkarılacak malzeme adı (Örn: Turşu, Sos)"
+                                                                                            className="flex-1 min-w-0 bg-white border border-gray-300 rounded px-2.5 py-1.5 text-xs font-semibold text-gray-800"
+                                                                                        />
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() => {
+                                                                                                const val = draftRem.trim();
+                                                                                                if (!val) return;
+                                                                                                if (!removals.some((r) => normalizeText(r) === normalizeText(val))) {
+                                                                                                    updateProd(prod.id, { removals: [...removals, val] });
+                                                                                                }
+                                                                                                setNewRemovalDraft({ ...newRemovalDraft, [prod.id]: '' });
+                                                                                            }}
+                                                                                            className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-3 py-1.5 rounded text-xs shrink-0"
+                                                                                        >
+                                                                                            + Ekle
+                                                                                        </button>
+                                                                                    </div>
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             );
                                         })}
@@ -3857,12 +4679,31 @@ export default function Panel() {
                                                     ) : null}
                                                 </div>
 
-                                                <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 space-y-1">
+                                                <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 space-y-1.5">
                                                     <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-gray-500 font-semibold">
                                                         <span>{itemCount} ürün · {paymentLabel(order.payment)}</span>
-                                                        <span>{isDelivery && Number(order.deliveryFee) > 0 ? `Teslimat ₺${Number(order.deliveryFee).toFixed(2)}` : isDelivery ? 'Teslimat ücretsiz' : `Ara toplam ₺${Number(order.subtotal || 0).toFixed(2)}`}</span>
+                                                        <span>{isDelivery && Number(order.deliveryFee) > 0 ? `Teslimat ₺${Number(order.deliveryFee).toFixed(2)}` : isDelivery ? 'Teslimat ücretsiz' : 'Gel Al'}</span>
                                                     </div>
-                                                    <div className="flex justify-between items-center">
+                                                    {(Number(order.discount) > 0 || order.promoCode) && (
+                                                        <>
+                                                            <div className="flex justify-between items-center text-xs text-gray-600 font-semibold">
+                                                                <span>Ara Toplam</span>
+                                                                <span>₺{Number(order.subtotal || 0).toFixed(2)}</span>
+                                                            </div>
+                                                            <div className="flex flex-wrap justify-between items-center gap-2 text-xs font-bold text-green-700">
+                                                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-green-100 text-green-800 border border-green-200">
+                                                                    <i className="fa-solid fa-tag text-[10px]"></i>
+                                                                    {order.promoCode
+                                                                        ? `Kod: ${order.promoCode}`
+                                                                        : order.type === 'pickup'
+                                                                            ? 'Gel Al %10 İndirimi'
+                                                                            : 'Kampanya İndirimi'}
+                                                                </span>
+                                                                <span className="shrink-0">−₺{Number(order.discount || 0).toFixed(2)}</span>
+                                                            </div>
+                                                        </>
+                                                    )}
+                                                    <div className="flex justify-between items-center pt-0.5">
                                                         <span className="font-bold text-gray-600">Toplam</span>
                                                         <span className="font-black text-xl text-brand-red">₺{Number(order.total || 0).toFixed(2)}</span>
                                                     </div>

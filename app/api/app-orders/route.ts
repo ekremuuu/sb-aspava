@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
 
-export const runtime = 'nodejs';
+export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 const APP_API_URL = process.env.APP_API_URL || 'http://127.0.0.1:4000';

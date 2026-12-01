@@ -142,3 +142,25 @@
 .animate-gradient-xy {
     animation: gradient-xy 3s ease infinite;
 }
+
+/* Panel sayfa ve sekme geçiş animasyonları */
+@keyframes panelPageEnter {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.992);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.animate-fade-in {
+    animation: panelPageEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-fade-in {
+        animation: none;
+    }
+}

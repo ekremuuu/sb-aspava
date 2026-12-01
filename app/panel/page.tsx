@@ -1892,13 +1892,13 @@ export default function Panel() {
                         <div className="flex bg-gray-100 p-1 rounded-xl panel-tabs glass-tabs w-full sm:w-max">
                             <button 
                                 onClick={() => setActiveTab('orders')}
-                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors ${activeTab === 'orders' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 ${activeTab === 'orders' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 Masalar & Siparişler
                             </button>
                             <button
                                 onClick={() => { setActiveTab('app'); setNewAppOrderCount(0); }}
-                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors flex items-center gap-1.5 sm:gap-2 ${activeTab === 'app' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 flex items-center gap-1.5 sm:gap-2 ${activeTab === 'app' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 <i className="fa-solid fa-mobile-screen-button"></i>
                                 Uygulama Siparişleri
@@ -1913,13 +1913,13 @@ export default function Panel() {
                             </button>
                             <button 
                                 onClick={() => setActiveTab('menu')}
-                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors ${activeTab === 'menu' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 ${activeTab === 'menu' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 Menü Fiyatları
                             </button>
                             <button 
                                 onClick={() => setActiveTab('feedbacks')}
-                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors ${activeTab === 'feedbacks' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 ${activeTab === 'feedbacks' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 Değerlendirmeler
                             </button>
@@ -2607,7 +2607,7 @@ export default function Panel() {
                 )}
 
                 {activeTab === 'app' && (
-                    <div className="space-y-5">
+                    <div className="space-y-5 animate-fade-in">
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
                             <div className="min-w-0">
                                 <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
@@ -2726,7 +2726,7 @@ export default function Panel() {
                         )}
 
                         {appSubTab === 'branch' && (
-                            <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-5 shadow-sm">
+                            <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-5 shadow-sm animate-fade-in">
                                 {appAdminLoading && !appBranchDraft ? (
                                     <p className="text-sm text-gray-500">Şube ayarları yükleniyor...</p>
                                 ) : appBranchDraft ? (
@@ -3014,7 +3014,7 @@ export default function Panel() {
                         )}
 
                         {appSubTab === 'codes' && (
-                            <div className="space-y-4">
+                            <div className="space-y-4 animate-fade-in">
                                 <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
                                     <div>
                                         <p className="text-sm font-bold text-gray-800">İndirim &amp; Hediye Kodları</p>
@@ -3231,7 +3231,7 @@ export default function Panel() {
                         )}
 
                         {appSubTab === 'campaigns' && (
-                            <div className="space-y-4">
+                            <div className="space-y-4 animate-fade-in">
                                 <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
                                     <p className="text-sm text-gray-600">
                                         Ana sayfada görünen kampanya kartlarını ve sepette geçerli indirim kodlarını yönetin.
@@ -3566,7 +3566,7 @@ export default function Panel() {
                         )}
 
                         {appSubTab === 'menu' && (
-                            <div className="space-y-4">
+                            <div className="space-y-4 animate-fade-in">
                                 <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
                                     <div className="space-y-1">
                                         <p className="text-sm text-gray-600">
@@ -3727,7 +3727,7 @@ export default function Panel() {
                             const paginated = visible.slice(startIdx, startIdx + PAGE_SIZE);
 
                             return (
-                                <div className="space-y-4">
+                                <div key={`orders-${appFilter}-p${currentPage}`} className="space-y-4 animate-fade-in">
                                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                                     {paginated.map((order: any) => {
                                         const isAnonymized = isAppOrderAnonymized(order);

@@ -132,6 +132,7 @@ export default function Panel() {
     const [appOrdersLoading, setAppOrdersLoading] = useState(false);
     const [appOrdersError, setAppOrdersError] = useState<string | null>(null);
     const [appFilter, setAppFilter] = useState<'active' | 'all'>('active');
+    const [appOrdersPage, setAppOrdersPage] = useState(1);
     const [appSubTab, setAppSubTab] = useState<'orders' | 'branch' | 'menu' | 'campaigns' | 'codes'>('orders');
     const [appAdminLoading, setAppAdminLoading] = useState(false);
     const [appAdminSaving, setAppAdminSaving] = useState(false);
@@ -602,6 +603,61 @@ export default function Panel() {
                 return;
             }
             if (!res.ok) alert('İşlem başarısız.');
+            fetchAppOrders();
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        }
+    };
+
+    const deleteAppOrder = async (id: string) => {
+        if (!confirm('Bu sipariş kaydı geçmişten ve sunucudan kalıcı olarak silinsin mi?')) return;
+        try {
+            const res = DIRECT_APP_API
+                ? await fetch(`${DIRECT_APP_API}/api/admin/orders/${encodeURIComponent(id)}`, {
+                    method: 'DELETE',
+                    headers: directHeaders(false),
+                })
+                : await fetch(`/api/app-orders?id=${encodeURIComponent(id)}`, {
+                    method: 'DELETE',
+                });
+            if (res.status === 401 && DIRECT_APP_API) {
+                handleDirectUnauthorized();
+                return;
+            }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                alert(data?.message || data?.error || 'Kayıt silinemedi.');
+                return;
+            }
+            setAppOrders((prev) => prev.filter((o) => o.id !== id));
+            fetchAppOrders();
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        }
+    };
+
+    const cleanupFinishedAppOrders = async () => {
+        if (!confirm('Teslim edilmiş, iptal edilmiş ve verisi silinmiş tüm geçmiş kayıtları kalıcı olarak silmek istiyor musunuz? (Aktif siparişlere dokunulmaz)')) return;
+        try {
+            const res = DIRECT_APP_API
+                ? await fetch(`${DIRECT_APP_API}/api/admin/orders?scope=finished`, {
+                    method: 'DELETE',
+                    headers: directHeaders(false),
+                })
+                : await fetch('/api/app-orders?scope=finished', {
+                    method: 'DELETE',
+                });
+            if (res.status === 401 && DIRECT_APP_API) {
+                handleDirectUnauthorized();
+                return;
+            }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                alert(data?.message || data?.error || 'Temizlik yapılamadı.');
+                return;
+            }
+            setAppOrdersPage(1);
+            flashAppMsg(`🗑️ ${data?.deleted ?? 0} geçmiş kayıt kalıcı olarak silindi.`);
             fetchAppOrders();
         } catch {
             alert('Sunucuya ulaşılamadı.');
@@ -2610,21 +2666,31 @@ export default function Panel() {
                                         <span>Tüm gelen siparişler işleme alındı</span>
                                     )}
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <div className="flex bg-gray-100 p-1 rounded-lg">
                                         <button
-                                            onClick={() => setAppFilter('active')}
+                                            onClick={() => { setAppFilter('active'); setAppOrdersPage(1); }}
                                             className={`px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appFilter === 'active' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
                                         >
                                             Aktif
                                         </button>
                                         <button
-                                            onClick={() => setAppFilter('all')}
+                                            onClick={() => { setAppFilter('all'); setAppOrdersPage(1); }}
                                             className={`px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appFilter === 'all' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
                                         >
                                             Tümü
                                         </button>
                                     </div>
+                                    {appFilter === 'all' && appOrders.some((o: any) => isAppOrderAnonymized(o) || o.status === 'delivered' || o.status === 'cancelled') && (
+                                        <button
+                                            onClick={cleanupFinishedAppOrders}
+                                            className="bg-red-50 hover:bg-red-100 text-brand-red border border-red-200 px-3 py-2 rounded-lg font-bold text-xs transition-colors"
+                                            title="Teslim edilen, iptal edilen ve silinmiş tüm geçmiş kayıtlarını temizle"
+                                        >
+                                            <i className="fa-solid fa-trash-can mr-1.5"></i>
+                                            Geçmişi Temizle
+                                        </button>
+                                    )}
                                     <button
                                         onClick={fetchAppOrders}
                                         disabled={appOrdersLoading}
@@ -3654,9 +3720,16 @@ export default function Panel() {
                                 );
                             }
 
+                            const PAGE_SIZE = 10;
+                            const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+                            const currentPage = Math.min(Math.max(1, appOrdersPage), totalPages);
+                            const startIdx = (currentPage - 1) * PAGE_SIZE;
+                            const paginated = visible.slice(startIdx, startIdx + PAGE_SIZE);
+
                             return (
+                                <div className="space-y-4">
                                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                                    {visible.map((order: any) => {
+                                    {paginated.map((order: any) => {
                                         const isAnonymized = isAppOrderAnonymized(order);
                                         const status = isAnonymized
                                             ? { label: 'Veriler Silindi', chip: 'bg-gray-100 text-gray-600 border-gray-200', dot: 'bg-gray-400' }
@@ -3837,10 +3910,48 @@ export default function Panel() {
                                                         <i className="fa-solid fa-eraser mr-1.5"></i>
                                                         {isAnonymized ? 'Silindi' : 'Verileri sil'}
                                                     </button>
+                                                    {(isAnonymized || order.status === 'delivered' || order.status === 'cancelled') && (
+                                                        <button
+                                                            onClick={() => deleteAppOrder(order.id)}
+                                                            title="Bu kaydı geçmişten kalıcı olarak kaldır"
+                                                            className="flex-1 sm:flex-none bg-red-50 hover:bg-red-100 text-brand-red border border-red-200 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors"
+                                                        >
+                                                            <i className="fa-solid fa-trash-can mr-1.5"></i>
+                                                            Kaydı sil
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </div>
                                         );
                                     })}
+                                </div>
+                                {visible.length > PAGE_SIZE && (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 py-3 shadow-sm">
+                                        <span className="text-xs font-bold text-gray-500">
+                                            Gösterilen: {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, visible.length)} / Toplam {visible.length} kayıt (Sayfa {currentPage} / {totalPages})
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={currentPage <= 1}
+                                                onClick={() => setAppOrdersPage((p) => Math.max(1, p - 1))}
+                                                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 disabled:opacity-40"
+                                            >
+                                                <i className="fa-solid fa-chevron-left mr-1"></i>
+                                                Önceki
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={currentPage >= totalPages}
+                                                onClick={() => setAppOrdersPage((p) => Math.min(totalPages, p + 1))}
+                                                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 disabled:opacity-40"
+                                            >
+                                                Sonraki
+                                                <i className="fa-solid fa-chevron-right ml-1"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                                 </div>
                             );
                         })()}

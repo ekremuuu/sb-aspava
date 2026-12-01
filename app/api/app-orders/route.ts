@@ -94,3 +94,23 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: 'Sunucuya ulaşılamadı.' }, { status: 502 });
     }
 }
+
+/** Geçmiş/anonimleşmiş uygulama siparişini kalıcı olarak sil. */
+export async function DELETE(request: Request) {
+    if (!(await isPanelAuthenticated())) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    try {
+        const url = new URL(request.url);
+        const id = url.searchParams.get('id');
+        const scope = url.searchParams.get('scope');
+        const target = id
+            ? `/api/admin/orders/${encodeURIComponent(id)}`
+            : `/api/admin/orders?scope=${encodeURIComponent(scope || 'finished')}`;
+        const res = await upstream(target, { method: 'DELETE' });
+        const data = await res.json().catch(() => ({}));
+        return NextResponse.json(data, { status: res.status });
+    } catch {
+        return NextResponse.json({ error: 'Sunucuya ulaşılamadı.' }, { status: 502 });
+    }
+}

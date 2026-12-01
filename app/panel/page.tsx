@@ -12,16 +12,154 @@ const normalizeText = (text: string) => {
         .replace(/ö/g, 'o')
         .replace(/ç/g, 'c');
 };
+
+/* ---- Mobil uygulama siparişleri yardımcıları ---- */
+const DIRECT_APP_API = (process.env.NEXT_PUBLIC_APP_API_URL || '').trim().replace(/\/+$/, '');
+const APP_API_TOKEN_KEY = 'sb_app_api_token_v1';
+
+function DirectAppAuthCard({
+    password,
+    onChangePassword,
+    loading,
+    error,
+    onSubmit,
+    className = '',
+}: {
+    password: string;
+    onChangePassword: (value: string) => void;
+    loading: boolean;
+    error: string | null;
+    onSubmit: () => void;
+    className?: string;
+}) {
+    return (
+        <form
+            onSubmit={(e) => {
+                e.preventDefault();
+                onSubmit();
+            }}
+            className={`bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3 ${className}`.trim()}
+        >
+            <div className="flex items-start gap-2.5 text-amber-900">
+                <i className="fa-solid fa-shield-halved mt-0.5"></i>
+                <div className="text-sm">
+                    <p className="font-bold">Türkiye Sunucusuna Doğrudan Bağlan</p>
+                    <p className="opacity-80 text-xs mt-0.5">
+                        KVKK gereği müşteri verileri aracı sunucudan geçmeden doğrudan {DIRECT_APP_API} adresinden çekilir. Devam etmek için uygulama sunucusu şifresini girin.
+                    </p>
+                </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => onChangePassword(e.target.value)}
+                    placeholder="Uygulama sunucusu şifresi"
+                    className="flex-1 bg-white border border-amber-300 rounded-lg px-3 py-2 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-brand-red"
+                />
+                <button
+                    type="submit"
+                    disabled={loading || !password}
+                    className="bg-brand-red hover:bg-brand-dark text-white font-bold text-sm px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
+                >
+                    {loading ? 'Bağlanıyor...' : 'Bağlan'}
+                </button>
+            </div>
+            {error && <p className="text-xs font-bold text-red-600">{error}</p>}
+        </form>
+    );
+}
+
+const APP_STATUS: Record<string, { label: string; chip: string; dot: string }> = {
+    received: { label: 'Alındı', chip: 'bg-orange-100 text-orange-700 border-orange-200', dot: 'bg-orange-500' },
+    preparing: { label: 'Hazırlanıyor', chip: 'bg-amber-100 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+    on_way: { label: 'Yolda', chip: 'bg-blue-100 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
+    ready: { label: 'Hazır', chip: 'bg-blue-100 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
+    delivered: { label: 'Teslim edildi', chip: 'bg-green-100 text-green-700 border-green-200', dot: 'bg-green-500' },
+    cancelled: { label: 'İptal edildi', chip: 'bg-gray-100 text-gray-500 border-gray-200', dot: 'bg-gray-400' },
+};
+
+const APP_STATUS_FLOW: Record<string, string[]> = {
+    delivery: ['received', 'preparing', 'on_way', 'delivered'],
+    pickup: ['received', 'preparing', 'ready', 'delivered'],
+};
+
+const appNextStatus = (order: any) => {
+    const flow = APP_STATUS_FLOW[order?.type] || APP_STATUS_FLOW.delivery;
+    const index = flow.indexOf(order?.status);
+    return index >= 0 && index < flow.length - 1 ? flow[index + 1] : null;
+};
+
+const appStatusLabel = (status: string) => APP_STATUS[status]?.label || status;
+
+const isAppOrderAnonymized = (order: any) => Boolean(order?.anonymized || order?.anonymizedAt);
+const isAppOrderActive = (order: any) =>
+    !isAppOrderAnonymized(order) && ['received', 'preparing', 'on_way', 'ready'].includes(order?.status);
+
+const paymentLabel = (payment: string) =>
+    payment === 'cash' ? 'Kapıda nakit'
+        : payment === 'card_on_delivery' ? 'Kapıda kart'
+            : payment === 'pay_at_branch' ? 'Şubede ödeme'
+                : payment || '—';
+
+/** +905329876543 -> 0532 987 65 43 */
+const formatPhone = (raw: string) => {
+    let digits = String(raw || '').replace(/\D/g, '');
+    if (digits.startsWith('90') && digits.length > 10) digits = digits.slice(2);
+    if (digits.startsWith('0')) digits = digits.slice(1);
+    digits = digits.slice(0, 10);
+    if (digits.length !== 10) return raw || '';
+    return `0${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`;
+};
+
 export default function Panel() {
     const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
     const [password, setPassword] = useState('');
     const [loginError, setLoginError] = useState('');
     const [darkMode, setDarkMode] = useState(false);
     const [volume, setVolume] = useState(1);
-    const [audioEnabled, setAudioEnabled] = useState(false);
+    const [audioEnabled, setAudioEnabled] = useState(true);
+    const [audioBlocked, setAudioBlocked] = useState(false);
+    const [alarmSound, setAlarmSound] = useState<string>('/order-alarm.wav');
+    const [customAlarmName, setCustomAlarmName] = useState<string | null>(null);
+    const [alarmTestMsg, setAlarmTestMsg] = useState<string | null>(null);
 
-    const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'settings' | 'feedbacks'>('orders');
-    
+    const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'app' | 'settings' | 'feedbacks'>('orders');
+
+    // Mobil uygulama siparişleri (masa siparişlerinden ayrı)
+    const [appOrders, setAppOrders] = useState<any[]>([]);
+    const [appOrdersInfo, setAppOrdersInfo] = useState<any>(null);
+    const [appOrdersLoading, setAppOrdersLoading] = useState(false);
+    const [appOrdersError, setAppOrdersError] = useState<string | null>(null);
+    const [appFilter, setAppFilter] = useState<'active' | 'all'>('active');
+    const [appSubTab, setAppSubTab] = useState<'orders' | 'branch' | 'menu' | 'campaigns' | 'codes'>('orders');
+    const [appAdminLoading, setAppAdminLoading] = useState(false);
+    const [appAdminSaving, setAppAdminSaving] = useState(false);
+    const [appAdminMsg, setAppAdminMsg] = useState<string | null>(null);
+    const [appMenuDraft, setAppMenuDraft] = useState<{ categories: any[]; products: any[]; campaigns: any[] } | null>(null);
+    const [appBranchDraft, setAppBranchDraft] = useState<any>(null);
+    const [appSettingsDraft, setAppSettingsDraft] = useState<{ retentionHours: number; orderEmail: string; lastPurgeAt: string | null; lastPurgeCount: number } | null>(null);
+    const [appSystemInfo, setAppSystemInfo] = useState<any>(null);
+    const [newAppOrderCount, setNewAppOrderCount] = useState(0);
+    const [appAuthNeeded, setAppAuthNeeded] = useState(false);
+    const [appAuthPassword, setAppAuthPassword] = useState('');
+    const [appAuthError, setAppAuthError] = useState<string | null>(null);
+    const [appAuthLoading, setAppAuthLoading] = useState(false);
+    const appTokenRef = useRef<string>('');
+    const appOrdersRef = useRef<any[]>([]);
+    const appOrdersLoadedOnceRef = useRef(false);
+    /** Uygulama siparişleri için son bilinen sunucu revizyonu (koşullu istek). */
+    const appOrdersRevRef = useRef<string>('');
+    const audioEnabledRef = useRef(true);
+    const volumeRef = useRef(1);
+    const alarmSoundRef = useRef<string>('/order-alarm.wav');
+    const fallbackAudioRef = useRef<HTMLAudioElement | null>(null);
+    const alarmLastPlayedAtRef = useRef(0);
+
+    useEffect(() => { audioEnabledRef.current = audioEnabled; }, [audioEnabled]);
+    useEffect(() => { volumeRef.current = volume; }, [volume]);
+    useEffect(() => { alarmSoundRef.current = alarmSound; }, [alarmSound]);
+
     // Menu States
     const [menuData, setMenuData] = useState<any>(null);
     const [menuLoading, setMenuLoading] = useState(true);
@@ -65,24 +203,88 @@ export default function Panel() {
     const [printMethod, setPrintMethod] = useState<'serial' | 'qz'>('serial');
     const serialPortRef = useRef<any>(null);
 
-    const unlockAudio = () => {
+    const getNotificationAudioEl = (): HTMLAudioElement | null => {
+        if (typeof window === 'undefined') return null;
+        const desiredSrc = alarmSoundRef.current;
+        let el = document.getElementById('notificationSound') as HTMLAudioElement | null;
+        if (!el) {
+            if (!fallbackAudioRef.current || fallbackAudioRef.current.getAttribute('src') !== desiredSrc) {
+                fallbackAudioRef.current = new Audio(desiredSrc);
+            }
+            el = fallbackAudioRef.current;
+        } else if (el.getAttribute('src') !== desiredSrc) {
+            el.setAttribute('src', desiredSrc);
+            el.load();
+        }
+        return el;
+    };
+
+    /** Seçili yüksek sesli bildirim dosyasını (/order-alarm.wav veya /notification.mp3) çalar. */
+    const playNotification = async (overrideVol?: number): Promise<boolean> => {
+        const vol = Math.max(0, Math.min(1, overrideVol ?? volumeRef.current));
+        if (vol <= 0 || (!audioEnabledRef.current && overrideVol === undefined)) return false;
+
+        const nowMs = Date.now();
+        if (overrideVol === undefined && nowMs - alarmLastPlayedAtRef.current < 1500) return false;
+        alarmLastPlayedAtRef.current = nowMs;
+
+        // Manuel testte her zaman taze Audio nesnesi oluştur; arka plan döngüsünde ortak elemanı kullan.
+        const el = overrideVol !== undefined ? new Audio(alarmSoundRef.current) : getNotificationAudioEl();
+        if (!el) return false;
+
+        try {
+            el.volume = vol;
+            el.currentTime = 0;
+            await el.play();
+            audioUnlockedRef.current = true;
+            setAudioBlocked(false);
+            return true;
+        } catch {
+            setAudioBlocked(true);
+            return false;
+        }
+    };
+
+    const unlockAudio = (playTest = false) => {
         setAudioEnabled(true);
-        if (audioUnlockedRef.current) return;
-        const el = document.getElementById('notificationSound') as HTMLAudioElement;
-        if (el) {
+        audioEnabledRef.current = true;
+        setAudioBlocked(false);
+
+        const el = getNotificationAudioEl();
+        if (!el) return;
+
+        if (playTest) {
+            void playNotification(Math.max(0.5, volumeRef.current || 1));
+            return;
+        }
+
+        if (!audioUnlockedRef.current && el.paused) {
+            const prevVol = el.volume;
             el.volume = 0;
             el.play().then(() => {
                 el.pause();
                 el.currentTime = 0;
+                el.volume = prevVol;
                 audioUnlockedRef.current = true;
-            }).catch(()=>{});
+                setAudioBlocked(false);
+            }).catch(() => {});
         }
     };
 
     useEffect(() => {
-        // Herhangi bir tıklamada sesi unlock et
-        document.addEventListener('click', unlockAudio, { once: true });
-        
+        const handleGesture = () => {
+            if (!audioUnlockedRef.current || audioBlocked) {
+                unlockAudio(false);
+            }
+        };
+        const events: Array<keyof DocumentEventMap> = ['click', 'keydown'];
+        events.forEach((evt) => document.addEventListener(evt, handleGesture, { passive: true }));
+        return () => {
+            events.forEach((evt) => document.removeEventListener(evt, handleGesture));
+        };
+    }, [audioBlocked]);
+
+    useEffect(() => {
         if (adminData && adminData.tables) {
             let allOrders: any[] = [];
             if (adminData.pendingOrders) {
@@ -92,45 +294,39 @@ export default function Panel() {
                 const tableOrders = adminData.tables[tId].orders || [];
                 allOrders = [...allOrders, ...tableOrders];
             }
-            
+
             if (!initialLoadRef.current) {
                 const newOrders = allOrders.filter(o => !prevOrdersRef.current.has(o.id) && !o.isManual && o.source !== 'admin');
-                
                 if (newOrders.length > 0) {
-                    // Sesi çal
-                    const vol = parseFloat(localStorage.getItem('volume') || '1');
-                    if (vol > 0) {
-                        const el = document.getElementById('notificationSound') as HTMLAudioElement;
-                        if (el) {
-                            if (!el.paused) el.currentTime = 0;
-                            else {
-                                el.volume = vol;
-                                el.currentTime = 0;
-                                el.play().catch(()=>{});
-                            }
-                        }
-                    }
-
-                    // Otomatik onay açıksa (Yazdırma iptal edildi, sadece durum güncellenir)
-                    if (adminData.settings?.autoApprove) {
-                        // Sadece siparişi işaretle, yazdırma işlemi manuel yapılacak
-                    }
+                    playNotification();
                 }
             } else {
                 initialLoadRef.current = false;
             }
-            
-            const currentPending = adminData.pendingOrders?.filter((o:any) => o.status === 'bekliyor') || [];
-            const pendingCount = currentPending.length;
-            if (pendingCount > 0) {
-                document.title = `(${pendingCount}) Yeni Sipariş! - Aspava`;
-            } else {
-                document.title = 'SB Aspava Panel';
-            }
-            
+
             prevOrdersRef.current = new Set(allOrders.map((o:any) => o.id));
         }
     }, [adminData]);
+
+    const unackedTableCount = Array.isArray(adminData?.pendingOrders)
+        ? adminData.pendingOrders.filter((o: any) => o.status === 'bekliyor').length
+        : 0;
+    const unackedAppCount = appOrders.filter((o: any) => !isAppOrderAnonymized(o) && o.status === 'received').length;
+    const totalUnackedCount = unackedTableCount + unackedAppCount;
+
+    // Onaylanmamış masa/uygulama siparişi varken "Hazırlanıyor/Onayla" denene kadar düzenli aralıkla zil çal.
+    useEffect(() => {
+        if (typeof document !== 'undefined') {
+            document.title = totalUnackedCount > 0 ? `(${totalUnackedCount}) Yeni Sipariş! - Aspava` : 'SB Aspava Panel';
+        }
+        if (!isAuthenticated || !audioEnabled || volume <= 0 || totalUnackedCount === 0) return;
+
+        void playNotification();
+        const alarmTimer = setInterval(() => {
+            void playNotification();
+        }, 2500);
+        return () => clearInterval(alarmTimer);
+    }, [isAuthenticated, audioEnabled, volume, totalUnackedCount]);
 
     const checkAuth = async () => {
         try {
@@ -146,6 +342,52 @@ export default function Panel() {
         }
     };
 
+    const getAppToken = () => {
+        if (appTokenRef.current) return appTokenRef.current;
+        if (typeof window !== 'undefined') {
+            const stored = sessionStorage.getItem(APP_API_TOKEN_KEY) || '';
+            appTokenRef.current = stored;
+            return stored;
+        }
+        return '';
+    };
+
+    const setAppToken = (token: string) => {
+        appTokenRef.current = token;
+        if (typeof window !== 'undefined') {
+            if (token) sessionStorage.setItem(APP_API_TOKEN_KEY, token);
+            else sessionStorage.removeItem(APP_API_TOKEN_KEY);
+        }
+    };
+
+    const loginDirectAppApi = async (pw: string): Promise<boolean> => {
+        if (!DIRECT_APP_API || !pw) return false;
+        setAppAuthLoading(true);
+        setAppAuthError(null);
+        try {
+            const res = await fetch(`${DIRECT_APP_API}/api/admin/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: pw }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.token) {
+                setAppAuthError(data?.message || 'İstanbul sunucusu şifresi hatalı.');
+                return false;
+            }
+            setAppToken(String(data.token));
+            setAppAuthNeeded(false);
+            setAppAuthPassword('');
+            setAppOrdersError(null);
+            return true;
+        } catch {
+            setAppAuthError('İstanbul uygulama sunucusuna ulaşılamadı.');
+            return false;
+        } finally {
+            setAppAuthLoading(false);
+        }
+    };
+
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoginError('');
@@ -156,6 +398,10 @@ export default function Panel() {
         });
         const data = await res.json();
         if (data.success) {
+            if (DIRECT_APP_API) {
+                const ok = await loginDirectAppApi(password);
+                if (!ok) setAppAuthNeeded(true);
+            }
             setIsAuthenticated(true);
         } else {
             setLoginError(data.error);
@@ -224,8 +470,6 @@ export default function Panel() {
         adminDebounceRef.current = setTimeout(() => { fetchAdminData(); }, 400);
     };
 
-    // Feedback ve popüler ürün verisi artık ana /api/admin yanıtında gelmiyor.
-    // Sadece ilgili sekme/modal açılınca yüklenir.
     const fetchFeedbacks = async () => {
         try {
             const res = await fetch('/api/admin/feedbacks');
@@ -244,13 +488,408 @@ export default function Panel() {
         } catch {}
     };
 
+    const directHeaders = (hasJson = false): Record<string, string> => ({
+        ...(hasJson ? { 'Content-Type': 'application/json' } : {}),
+        Authorization: `Bearer ${getAppToken()}`,
+    });
+
+    const handleDirectUnauthorized = () => {
+        setAppToken('');
+        setAppAuthNeeded(true);
+    };
+
+    const fetchAppOrders = async () => {
+        // İlk yüklemeden sonra koşullu istek: değişiklik yoksa 204 döner ve
+        // panel state'i yeniden çizilmez.
+        if (DIRECT_APP_API && !getAppToken()) {
+            setAppAuthNeeded(true);
+            setAppOrdersLoading(false);
+            return;
+        }
+        const rev = appOrdersRevRef.current;
+        if (!rev) setAppOrdersLoading(true);
+        try {
+            const url = DIRECT_APP_API
+                ? `${DIRECT_APP_API}/api/admin/orders?limit=200${rev ? `&rev=${encodeURIComponent(rev)}` : ''}`
+                : `/api/app-orders${rev ? `?rev=${encodeURIComponent(rev)}` : ''}`;
+            const res = await fetch(url, {
+                cache: 'no-store',
+                ...(DIRECT_APP_API ? { headers: directHeaders(false) } : {}),
+            });
+            if (res.status === 401) {
+                if (DIRECT_APP_API) { handleDirectUnauthorized(); return; }
+                setIsAuthenticated(false);
+                return;
+            }
+            if (res.status === 204) return;
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setAppOrdersError(data?.detail || data?.message || data?.error || 'Uygulama siparişleri alınamadı.');
+                return;
+            }
+            const nextRev = String(data.rev ?? res.headers.get('X-Store-Rev') ?? '');
+            if (nextRev) appOrdersRevRef.current = nextRev;
+            const nextOrders: any[] = Array.isArray(data.orders) ? data.orders : [];
+            // Yeni gelen siparişleri bildir (ilk liste 0 sipariş olsa bile sonraki yeni siparişi yakala).
+            const known = appOrdersRef.current;
+            if (appOrdersLoadedOnceRef.current) {
+                const knownIds = new Set(known.map((o: any) => o.id));
+                const fresh = nextOrders.filter((o: any) => !knownIds.has(o.id) && o.status === 'received');
+                if (fresh.length > 0) {
+                    void playNotification();
+                    setNewAppOrderCount((count) => count + fresh.length);
+                }
+            }
+            appOrdersLoadedOnceRef.current = true;
+            appOrdersRef.current = nextOrders;
+            setAppOrders(nextOrders);
+            setAppOrdersInfo({ stats: data.stats, serverTime: data.serverTime });
+            setAppOrdersError(null);
+            setAppAuthNeeded(false);
+        } catch {
+            setAppOrdersError('Uygulama sunucusuna bağlanılamadı.');
+        } finally {
+            setAppOrdersLoading(false);
+        }
+    };
+
+    const updateAppOrder = async (id: string, status: string) => {
+        // İyimser güncelleme: panel anında tepki verir.
+        setAppOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
+        try {
+            const res = DIRECT_APP_API
+                ? await fetch(`${DIRECT_APP_API}/api/admin/orders/${encodeURIComponent(id)}/status`, {
+                    method: 'PATCH',
+                    headers: directHeaders(true),
+                    body: JSON.stringify({ status }),
+                })
+                : await fetch('/api/app-orders', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id, status }),
+                });
+            if (res.status === 401 && DIRECT_APP_API) {
+                handleDirectUnauthorized();
+                return;
+            }
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                alert(data?.message || data?.error || 'Durum güncellenemedi.');
+            }
+            fetchAppOrders();
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+            fetchAppOrders();
+        }
+    };
+
+    const anonymizeAppOrder = async (id: string) => {
+        if (!confirm('Bu siparişteki ad, telefon ve adres bilgileri kalıcı olarak silinsin mi?')) return;
+        try {
+            const res = DIRECT_APP_API
+                ? await fetch(`${DIRECT_APP_API}/api/admin/orders/${encodeURIComponent(id)}/anonymize`, {
+                    method: 'POST',
+                    headers: directHeaders(true),
+                    body: JSON.stringify({}),
+                })
+                : await fetch('/api/app-orders', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id, action: 'anonymize' }),
+                });
+            if (res.status === 401 && DIRECT_APP_API) {
+                handleDirectUnauthorized();
+                return;
+            }
+            if (!res.ok) alert('İşlem başarısız.');
+            fetchAppOrders();
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        }
+    };
+
+    const fetchAppAdmin = async () => {
+        if (DIRECT_APP_API && !getAppToken()) {
+            setAppAuthNeeded(true);
+            return;
+        }
+        setAppAdminLoading(true);
+        try {
+            let menu: any = null;
+            let settings: any = null;
+            let system: any = null;
+            if (DIRECT_APP_API) {
+                const [menuRes, settingsRes] = await Promise.all([
+                    fetch(`${DIRECT_APP_API}/api/admin/menu`, { cache: 'no-store', headers: directHeaders(false) }),
+                    fetch(`${DIRECT_APP_API}/api/admin/settings`, { cache: 'no-store', headers: directHeaders(false) }),
+                ]);
+                if (menuRes.status === 401 || settingsRes.status === 401) {
+                    handleDirectUnauthorized();
+                    return;
+                }
+                if (!menuRes.ok || !settingsRes.ok) return;
+                const [menuJson, settingsJson] = await Promise.all([menuRes.json(), settingsRes.json()]);
+                menu = menuJson;
+                settings = settingsJson?.settings;
+                system = settingsJson?.system;
+            } else {
+                const res = await fetch('/api/app-admin', { cache: 'no-store' });
+                if (res.status === 401) { setIsAuthenticated(false); return; }
+                if (!res.ok) return;
+                const data = await res.json();
+                menu = data?.menu;
+                settings = data?.settings;
+                system = data?.system;
+            }
+            if (menu) {
+                setAppBranchDraft(menu.restaurant || null);
+                setAppMenuDraft({
+                    categories: Array.isArray(menu.categories) ? menu.categories : [],
+                    products: Array.isArray(menu.products) ? menu.products : [],
+                    campaigns: Array.isArray(menu.campaigns) ? menu.campaigns : [],
+                });
+            }
+            if (settings) setAppSettingsDraft(settings);
+            if (system) setAppSystemInfo(system);
+        } catch {
+            // ağ hatası
+        } finally {
+            setAppAdminLoading(false);
+        }
+    };
+
+    const flashAppMsg = (text: string) => {
+        setAppAdminMsg(text);
+        setTimeout(() => setAppAdminMsg(null), 4000);
+    };
+
+    const callAppAdminAction = async (
+        action: 'update_restaurant' | 'update_menu' | 'update_settings' | 'purge',
+        payload: unknown,
+    ) => {
+        if (!DIRECT_APP_API) {
+            return fetch('/api/app-admin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, payload }),
+            });
+        }
+        const routeMap: Record<typeof action, { path: string; method: 'PUT' | 'POST' }> = {
+            update_restaurant: { path: '/api/admin/restaurant', method: 'PUT' },
+            update_menu: { path: '/api/admin/menu', method: 'PUT' },
+            update_settings: { path: '/api/admin/settings', method: 'PUT' },
+            purge: { path: '/api/admin/purge', method: 'POST' },
+        };
+        const target = routeMap[action];
+        const res = await fetch(`${DIRECT_APP_API}${target.path}`, {
+            method: target.method,
+            headers: directHeaders(true),
+            body: JSON.stringify(payload ?? {}),
+        });
+        if (res.status === 401) handleDirectUnauthorized();
+        return res;
+    };
+
+    const saveAppRestaurant = async () => {
+        if (!appBranchDraft) return;
+        setAppAdminSaving(true);
+        try {
+            const res = await callAppAdminAction('update_restaurant', appBranchDraft);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                alert(data?.message || data?.error || 'Şube ayarları kaydedilemedi.');
+            } else {
+                if (data?.restaurant) {
+                    setAppBranchDraft({
+                        ...data.restaurant,
+                        orderEmail: data.restaurant.orderEmail ?? appBranchDraft.orderEmail ?? '',
+                    });
+                }
+                flashAppMsg('✅ Şube ayarları kaydedildi! Uygulama kısa sürede güncellenir.');
+            }
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        } finally {
+            setAppAdminSaving(false);
+        }
+    };
+
+    const saveAppMenu = async (overrideMenu?: { categories: any[]; products: any[]; campaigns: any[] }) => {
+        const payload = overrideMenu ?? appMenuDraft;
+        if (!payload) return;
+        setAppAdminSaving(true);
+        try {
+            const res = await callAppAdminAction('update_menu', payload);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                alert(data?.message || data?.error || 'Uygulama menüsü kaydedilemedi.');
+            } else {
+                await fetchAppAdmin();
+                flashAppMsg('✅ Uygulama menüsü kaydedildi!');
+            }
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        } finally {
+            setAppAdminSaving(false);
+        }
+    };
+
+    const syncFromWebMenu = async () => {
+        if (!menuData || !appMenuDraft) return;
+        if (!confirm('sbaspava.com QR menüsündeki fiyatlar ve aktif ürünler mobil uygulama menüsüne aktarılsın mı?')) return;
+        const slugify = (val: string) =>
+            normalizeText(String(val || ''))
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-|-$/g, '')
+                .slice(0, 48) || `item-${Math.random().toString(36).slice(2, 7)}`;
+
+        const nextCategories = appMenuDraft.categories.map((c: any) => ({ ...c }));
+        const nextProducts = appMenuDraft.products.map((p: any) => ({ ...p }));
+        const catByNorm = new Map<string, any>();
+        for (const c of nextCategories) {
+            catByNorm.set(normalizeText(c.id), c);
+            catByNorm.set(normalizeText(c.name), c);
+        }
+        const prodByNorm = new Map<string, number>();
+        nextProducts.forEach((p: any, idx: number) => {
+            prodByNorm.set(normalizeText(p.name), idx);
+        });
+
+        let updatedCount = 0;
+        let addedCount = 0;
+
+        for (const catKey of Object.keys(menuData)) {
+            const webCat = menuData[catKey];
+            if (!webCat || !Array.isArray(webCat.items)) continue;
+            let appCat = catByNorm.get(normalizeText(catKey)) || catByNorm.get(normalizeText(webCat.title || ''));
+            if (!appCat) {
+                const newId = slugify(catKey || webCat.title);
+                appCat = {
+                    id: newId,
+                    name: webCat.title || catKey,
+                    shortName: (webCat.title || catKey).slice(0, 24),
+                    image: '/images/kebaplar.jpg',
+                    icon: 'restaurant',
+                    order: nextCategories.length + 1,
+                    active: true,
+                };
+                nextCategories.push(appCat);
+                catByNorm.set(normalizeText(newId), appCat);
+            }
+
+            for (const item of webCat.items) {
+                const priceNum = Number(String(item.price ?? '').replace(',', '.'));
+                const hasValidPrice = Number.isFinite(priceNum) && priceNum > 0;
+                const existingIdx = prodByNorm.get(normalizeText(item.name || ''));
+                if (existingIdx !== undefined) {
+                    const current = nextProducts[existingIdx];
+                    nextProducts[existingIdx] = {
+                        ...current,
+                        price: hasValidPrice ? Math.round(priceNum * 100) / 100 : current.price,
+                        description: item.desc ? String(item.desc).slice(0, 290) : current.description,
+                        image: item.image || current.image,
+                        active: !item.isHidden,
+                    };
+                    updatedCount += 1;
+                } else if (hasValidPrice && !item.isHidden) {
+                    const id = slugify(item.name);
+                    if (!nextProducts.some((p: any) => p.id === id)) {
+                        nextProducts.push({
+                            id,
+                            categoryId: appCat.id,
+                            name: item.name,
+                            description: String(item.desc || '').slice(0, 290),
+                            price: Math.round(priceNum * 100) / 100,
+                            oldPrice: null,
+                            image: item.image || '/images/adana.jpg',
+                            badge: null,
+                            prepMinutes: 20,
+                            calories: null,
+                            spicy: false,
+                            featured: false,
+                            active: true,
+                            extras: [],
+                            removals: [],
+                        });
+                        prodByNorm.set(normalizeText(item.name), nextProducts.length - 1);
+                        addedCount += 1;
+                    }
+                }
+            }
+        }
+
+        const merged = { ...appMenuDraft, categories: nextCategories, products: nextProducts };
+        setAppMenuDraft(merged);
+        await saveAppMenu(merged);
+        flashAppMsg(`✅ sbaspava.com menüsü eşitlendi (${updatedCount} güncellendi, ${addedCount} yeni ürün eklendi).`);
+    };
+
+    const saveAppRetention = async () => {
+        if (!appSettingsDraft) return;
+        setAppAdminSaving(true);
+        try {
+            const res = await callAppAdminAction('update_settings', {
+                retentionHours: appSettingsDraft.retentionHours,
+                orderEmail: appSettingsDraft.orderEmail,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) alert(data?.message || data?.error || 'Ayarlar kaydedilemedi.');
+            else {
+                if (data?.settings) setAppSettingsDraft(data.settings);
+                flashAppMsg('✅ KVKK saklama ayarları kaydedildi!');
+            }
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        } finally {
+            setAppAdminSaving(false);
+        }
+    };
+
+    const purgeAppPersonalData = async () => {
+        if (!confirm('Teslim edilmiş veya süresi dolmuş siparişlerdeki tüm bekleyen kişisel veriler hemen silinsin mi?')) return;
+        setAppAdminSaving(true);
+        try {
+            const res = await callAppAdminAction('purge', {});
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) alert(data?.message || data?.error || 'Temizlik yapılamadı.');
+            else {
+                await fetchAppAdmin();
+                await fetchAppOrders();
+                flashAppMsg(`✅ Temizlik tamamlandı (${data?.deleted ?? 0} kayıt anonimleştirildi).`);
+            }
+        } catch {
+            alert('Sunucuya ulaşılamadı.');
+        } finally {
+            setAppAdminSaving(false);
+        }
+    };
+
+    useEffect(() => {
+        if (!isAuthenticated) return;
+        fetchAppOrders();
+        // Arka plan sekmesinde de sipariş sesi çalabilmesi için document.hidden iken yoklama durdurulmaz.
+        const tick = () => {
+            fetchAppOrders();
+        };
+        const timer = setInterval(tick, activeTab === 'app' ? 10000 : 15000);
+        const onVisible = () => {
+            if (!document.hidden) fetchAppOrders();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [activeTab, isAuthenticated]);
+
     useEffect(() => {
         if (addingToTable) fetchOrderStats();
     }, [addingToTable]);
 
     useEffect(() => {
         if (activeTab === 'feedbacks') fetchFeedbacks();
-    }, [activeTab]);
+        if ((activeTab === 'app' || activeTab === 'settings') && isAuthenticated) fetchAppAdmin();
+    }, [activeTab, isAuthenticated]);
 
     // QZ Tray: Load script and auto-connect
     useEffect(() => {
@@ -325,6 +964,10 @@ export default function Panel() {
         };
 
         if (!(window as any).qz) {
+            // QZ Tray yalnızca gerektiğinde yüklenir: varsayılan yöntem seri
+            // yazıcıdır. Her panel açılışında CDN'den betik indirmek ve
+            // başarısız WebSocket bağlantıları denemek kaynak israfıdır.
+            if (savedMethod !== 'qz') return;
             const script = document.createElement('script');
             script.src = 'https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js';
             script.onload = () => { attemptConnect((window as any).qz); };
@@ -333,7 +976,8 @@ export default function Panel() {
             attemptConnect((window as any).qz);
         }
 
-        // QZ Tray arka planda bağlandığında arayüzü otomatik yeşile çeviren kontrol
+        // QZ Tray arka planda bağlandığında arayüzü otomatik yeşile çeviren kontrol.
+        // 4 sn'de bir: gereksiz zamanlayıcı uyanmalarını azaltır.
         const interval = setInterval(() => {
             const qz = qzRef.current || (window as any).qz;
             if (qz && qz.websocket && qz.websocket.isActive()) {
@@ -353,7 +997,7 @@ export default function Panel() {
                     return prev;
                 });
             }
-        }, 1500);
+        }, 4000);
         return () => clearInterval(interval);
     }, []);
 
@@ -386,9 +1030,32 @@ export default function Panel() {
         }
     };
 
+    /** QZ Tray betiğini gerektiğinde yükler (CDN'e yalnızca ilk bağlanmada gidilir). */
+    const ensureQZLoaded = () => new Promise<any>((resolve) => {
+        if ((window as any).qz) return resolve((window as any).qz);
+        const existing = document.getElementById('qz-tray-script') as HTMLScriptElement | null;
+        const script = existing ?? document.createElement('script');
+        if (!existing) {
+            script.id = 'qz-tray-script';
+            script.src = 'https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js';
+            document.head.appendChild(script);
+        }
+        script.addEventListener('load', () => resolve((window as any).qz));
+        script.addEventListener('error', () => resolve(null));
+    });
+
     const connectQZ = async () => {
-        const qz = qzRef.current || (window as any).qz;
-        if (!qz) { alert('QZ Tray kütüphanesi henüz yüklenmedi. Lütfen birkaç saniye bekleyin.'); return; }
+        let qz = qzRef.current || (window as any).qz;
+        if (!qz) {
+            setQzStatus('connecting');
+            qz = await ensureQZLoaded();
+            if (!qz) {
+                setQzStatus('error');
+                setQzErrorMsg('QZ Tray kütüphanesi yüklenemedi. İnternet bağlantısını kontrol edin.');
+                return;
+            }
+            qzRef.current = qz;
+        }
         if (qz.websocket.isActive()) { setQzStatus('connected'); await fetchPrinters(qz); return; }
         setQzStatus('connecting');
         setQzErrorMsg('');
@@ -481,16 +1148,31 @@ export default function Panel() {
                 setDarkMode(true);
             }
             if (localStorage.getItem('volume') !== null) {
-                setVolume(parseFloat(localStorage.getItem('volume')!));
+                const parsedVol = parseFloat(localStorage.getItem('volume')!);
+                if (Number.isFinite(parsedVol) && parsedVol >= 0 && parsedVol <= 1) {
+                    setVolume(parsedVol);
+                    volumeRef.current = parsedVol;
+                }
+            }
+            const savedAlarmSound = localStorage.getItem('alarm_sound');
+            const savedAlarmName = localStorage.getItem('alarm_sound_name');
+            if (
+                savedAlarmSound === '/order-alarm.wav' ||
+                savedAlarmSound === '/notification.mp3' ||
+                (savedAlarmSound && savedAlarmSound.startsWith('data:audio/'))
+            ) {
+                setAlarmSound(savedAlarmSound);
+                alarmSoundRef.current = savedAlarmSound;
+                if (savedAlarmSound.startsWith('data:audio/') && savedAlarmName) {
+                    setCustomAlarmName(savedAlarmName);
+                }
             }
             
             // Pusher tetiklemesi sessizce başarısız olabildiği için yedek yoklamayı
-            // her durumda çalıştırıyoruz. Rev kontrollü olduğundan değişiklik yoksa
-            // sadece minik bir 204 döner.
+            // arka planda da çalıştırıyoruz (rev kontrollü olduğu için değişiklik yoksa 204 döner).
             const fallbackInterval = setInterval(() => {
-                if (document.hidden) return;
                 fetchAdminData();
-            }, 20000);
+            }, 15000);
 
             const onVisibilityChange = () => {
                 if (!document.hidden) fetchAdminData();
@@ -586,34 +1268,40 @@ export default function Panel() {
         setMenuData(newData);
     };
     
-    const handleImageUpload = async (categoryKey: string, itemIndex: number, file: File) => {
-        if (!file) return;
-        const uploadKey = `${categoryKey}-${itemIndex}`;
+    const uploadImageToImgbb = async (uploadKey: string, file: File): Promise<string | null> => {
+        if (!file) return null;
         setUploadingImage(uploadKey);
-        
+
         try {
             const formData = new FormData();
             formData.append('image', file);
-            
+
             const res = await fetch('https://api.imgbb.com/1/upload?key=934ed831ffbaef0dc38e4bea721370fb', {
                 method: 'POST',
                 body: formData
             });
             const data = await res.json();
-            
-            if (data.success) {
-                const newData = { ...menuData };
-                newData[categoryKey].items[itemIndex].image = data.data.url;
-                setMenuData(newData);
-            } else {
-                alert('Fotoğraf yüklenemedi: ' + data.error?.message);
+
+            if (data.success && data.data?.url) {
+                return data.data.url as string;
             }
+            alert('Fotoğraf yüklenemedi: ' + (data.error?.message || 'Bilinmeyen hata'));
+            return null;
         } catch (e) {
             console.error(e);
             alert('Fotoğraf yüklenirken bir hata oluştu.');
+            return null;
         } finally {
             setUploadingImage(null);
         }
+    };
+
+    const handleImageUpload = async (categoryKey: string, itemIndex: number, file: File) => {
+        const url = await uploadImageToImgbb(`${categoryKey}-${itemIndex}`, file);
+        if (!url) return;
+        const newData = { ...menuData };
+        newData[categoryKey].items[itemIndex].image = url;
+        setMenuData(newData);
     };
 
     const handleRemoveImage = (categoryKey: string, itemIndex: number) => {
@@ -674,12 +1362,15 @@ export default function Panel() {
             });
             if (res.ok) {
                 setMessage('✅ Fiyatlar başarıyla kaydedildi!');
+            } else {
+                const json = await res.json().catch(() => ({}));
+                setMessage(`❌ ${json?.message || json?.error || 'Kaydedilemedi. Lütfen tekrar deneyin.'}`);
             }
         } catch (error) {
-            setMessage('❌ Hata oluştu.');
+            setMessage('❌ Sunucuya ulaşılamadı.');
         }
         setSaving(false);
-        setTimeout(() => setMessage(''), 3000);
+        setTimeout(() => setMessage(''), 4000);
     };
 
     const handleAction = async (action: string, data: any): Promise<boolean> => {
@@ -691,7 +1382,7 @@ export default function Panel() {
             });
             const json = await res.json().catch(() => ({} as any));
             if (!res.ok || json?.error) {
-                alert(json?.error || 'İşlem kaydedilemedi. Lütfen tekrar deneyin.');
+                alert(json?.message || json?.error || 'İşlem kaydedilemedi. Lütfen tekrar deneyin.');
                 // Veriyi yine de tazele (başka bir sekme değiştirmiş olabilir).
                 await fetchAdminData(true);
                 return false;
@@ -887,6 +1578,146 @@ export default function Panel() {
         await printWithQZTray(tableId, items, orderId);
     };
 
+    const printAppOrder = async (order: any) => {
+        const isSerial = printMethod === 'serial' || (serialPortRef.current && qzStatus !== 'connected');
+        const qz = qzRef.current || (window as any).qz;
+        const printer = selectedPrinter || localStorage.getItem('qz_printer') || '';
+        if (isSerial && !serialPortRef.current) {
+            alert('Lütfen önce Ayarlar > Yazıcı bölümünden USB/COM yazıcıyı bağlayın.');
+            return;
+        }
+        if (!isSerial && (!qz || !qz.websocket.isActive() || !printer)) {
+            alert('Lütfen Ayarlar > Yazıcı bölümünden yazıcı bağlantısını kontrol edin.');
+            return;
+        }
+
+        const ESC = '\x1B';
+        const GS = '\x1D';
+        const LF = '\n';
+        const BOLD_ON = ESC + 'E\x01';
+        const BOLD_OFF = ESC + 'E\x00';
+        const BIG_ON = GS + '!\x11';
+        const BIG_OFF = GS + '!\x00';
+        const CENTER = ESC + 'a\x01';
+        const LEFT = ESC + 'a\x00';
+        const CUT = GS + 'V\x42\x00';
+        const SEP = '-'.repeat(32) + LF;
+        const norm = (text: string) =>
+            String(text || '')
+                .replace(/ğ/g, 'g').replace(/Ğ/g, 'G')
+                .replace(/ü/g, 'u').replace(/Ü/g, 'U')
+                .replace(/ş/g, 's').replace(/Ş/g, 'S')
+                .replace(/ı/g, 'i').replace(/İ/g, 'I')
+                .replace(/ö/g, 'o').replace(/Ö/g, 'O')
+                .replace(/ç/g, 'c').replace(/Ç/g, 'C');
+
+        const escPosQr = (payload: string, moduleSize = 6) => {
+            const safe = String(payload || '');
+            const storeLen = safe.length + 3;
+            const pL = String.fromCharCode(storeLen & 0xff);
+            const pH = String.fromCharCode((storeLen >> 8) & 0xff);
+            const sizeChar = String.fromCharCode(Math.max(3, Math.min(10, moduleSize)));
+            return (
+                GS + '(k\x04\x00\x31\x41\x32\x00' + // QR Model 2
+                GS + `(k\x03\x00\x31\x43${sizeChar}` + // Modul boyutu
+                GS + '(k\x03\x00\x31\x45\x31' + // Hata duzeltme M
+                GS + `(k${pL}${pH}\x31\x50\x30${safe}` + // Veriyi yukle
+                GS + '(k\x03\x00\x31\x51\x30' // QR yazdir
+            );
+        };
+
+        const biz = norm(businessName || localStorage.getItem('qz_business') || 'SB Aspava');
+        const createdStr = new Date(order.createdAt).toLocaleString('tr-TR', {
+            day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+        });
+        const isDelivery = order.type === 'delivery';
+        const lines: string[] = [
+            CENTER,
+            BIG_ON + BOLD_ON + biz + BOLD_OFF + BIG_OFF + LF,
+            BOLD_ON + (isDelivery ? '*** PAKET SERVIS ***' : '*** GEL AL ***') + BOLD_OFF + LF,
+            norm(`Siparis #${order.id}`) + LF,
+            createdStr + LF,
+            SEP,
+            LEFT,
+            BOLD_ON + norm(order.customer?.name || 'Isimsiz musteri') + BOLD_OFF + LF,
+            ...(order.customer?.phone ? [norm(`Tel: ${formatPhone(order.customer.phone)}`) + LF] : []),
+            ...(isDelivery
+                ? [norm(`Adres: ${order.customer?.address || 'Adres silinmis'}`) + LF]
+                : [norm(`Alim: ${order.customer?.pickupTime || order.pickupTime ? new Date(order.customer?.pickupTime || order.pickupTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : 'En kisa surede'}`) + LF]),
+            SEP,
+        ];
+
+        for (const item of order.items || []) {
+            const qty = Number(item.quantity ?? item.qty ?? 1);
+            const lineTotal = Number(item.lineTotal ?? Number(item.price || 0) * qty).toFixed(2);
+            lines.push(`${qty}x ${norm(item.name)} = ${lineTotal} TL` + LF);
+            if (Array.isArray(item.extras) && item.extras.length > 0) {
+                lines.push(norm(`  + ${item.extras.map((e: any) => e.name).join(', ')}`) + LF);
+            }
+            if (Array.isArray(item.removals) && item.removals.length > 0) {
+                lines.push(norm(`  - ${item.removals.join(', ')} cikar`) + LF);
+            }
+            if (item.note) {
+                lines.push(norm(`  (${item.note})`) + LF);
+            }
+        }
+
+        if (order.note) {
+            lines.push(LF + BOLD_ON + 'NOT: ' + BOLD_OFF + norm(order.note) + LF);
+        }
+
+        lines.push(SEP);
+        lines.push(norm(`Odeme: ${paymentLabel(order.payment)}`) + LF);
+        if (isDelivery && Number(order.deliveryFee) > 0) {
+            lines.push(`Teslimat: ${Number(order.deliveryFee).toFixed(2)} TL` + LF);
+        }
+        lines.push(CENTER + BOLD_ON + `TOPLAM: ${Number(order.total || 0).toFixed(2)} TL` + BOLD_OFF + LF);
+
+        const loc = order.customer?.location;
+        const hasRawCoords =
+            loc &&
+            loc.latitude !== null &&
+            loc.latitude !== undefined &&
+            loc.latitude !== '' &&
+            loc.longitude !== null &&
+            loc.longitude !== undefined &&
+            loc.longitude !== '';
+        const lat = hasRawCoords ? Number(loc.latitude) : NaN;
+        const lng = hasRawCoords ? Number(loc.longitude) : NaN;
+        if (isDelivery && Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+            const coord = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+            const mapUrl = `https://maps.google.com/?q=${coord}`;
+            const distLabel = typeof order.distanceKm === 'number' ? ` (${order.distanceKm} km)` : '';
+            lines.push(SEP);
+            lines.push(CENTER + BOLD_ON + `KONUM QR${distLabel}` + BOLD_OFF + LF);
+            lines.push(escPosQr(mapUrl, 6) + LF);
+            lines.push('Haritada acmak icin okutun' + LF);
+        }
+
+        lines.push(LF + LF + CUT);
+
+        if (isSerial) {
+            try {
+                const rawStr = lines.join('');
+                const bytes = new Uint8Array(rawStr.length);
+                for (let i = 0; i < rawStr.length; i++) bytes[i] = rawStr.charCodeAt(i) & 0xFF;
+                const writer = serialPortRef.current.writable.getWriter();
+                await writer.write(bytes);
+                writer.releaseLock();
+            } catch (e: any) {
+                alert('Web Serial Yazdırma Hatası: ' + (e?.message || e?.toString() || 'Bilinmeyen hata'));
+            }
+            return;
+        }
+
+        try {
+            const config = qz.configs.create(printer);
+            await qz.print(config, [{ type: 'raw', format: 'plain', data: lines.join('') }]);
+        } catch (e: any) {
+            alert('QZ Tray Yazdırma Hatası: ' + (e?.message || e?.toString() || 'Bilinmeyen hata'));
+        }
+    };
+
     if (isAuthenticated === null) return <div className="p-10 text-center text-xl">Kontrol ediliyor...</div>;
 
     if (isAuthenticated === false) {
@@ -939,65 +1770,119 @@ export default function Panel() {
     }
 
     return (
-        <div className={`min-h-screen py-2 px-4 transition-colors duration-300 ${darkMode ? 'midnight-dark' : 'bg-gray-50'}`}>
-            <div className="max-w-5xl mx-auto panel-container rounded-2xl shadow-sm border p-6 md:p-8 transition-colors duration-300">
+        <div className={`min-h-screen py-0 sm:py-2 px-0 sm:px-4 transition-colors duration-300 ${darkMode ? 'midnight-dark' : 'bg-gray-50'}`}>
+            <div className="max-w-7xl mx-auto panel-container rounded-none sm:rounded-2xl shadow-sm border-0 sm:border p-3 sm:p-6 md:p-8 transition-colors duration-300">
                 
-                <div className="flex flex-col sm:flex-row justify-between items-center mb-8 border-b pb-4 gap-4 panel-header">
-                    <a href="/" className="inline-block hover:scale-105 transition-transform">
-                        <h1 className="text-3xl sm:text-4xl font-logo text-brand-red tracking-wide" style={{ textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 2px 2px 0 #000', letterSpacing: '1px' }}>SB Aspava Panel</h1>
-                    </a>
-                    <div className="flex gap-3 items-center flex-nowrap justify-start sm:justify-end w-full max-w-full overflow-x-auto custom-scrollbar pb-2">
-                        <div className="flex bg-gray-100 p-1 rounded-lg panel-tabs shrink-0">
+                <div className="mb-5 lg:mb-7 border-b pb-4 space-y-3.5 panel-header">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <a href="/" className="inline-block hover:scale-105 transition-transform shrink-0">
+                            <h1 className="text-3xl sm:text-4xl font-logo text-brand-red tracking-wide whitespace-nowrap" style={{ textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 2px 2px 0 #000', letterSpacing: '1px' }}>SB Aspava Panel</h1>
+                        </a>
+                        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                            <div onClick={() => void unlockAudio(true)} className={`shrink-0 flex items-center gap-2 rounded-lg p-2 panel-tabs h-10 shadow-inner cursor-pointer transition-colors ${audioBlocked ? 'bg-red-100 animate-pulse border border-red-300' : !audioEnabled ? 'bg-red-100 animate-pulse border border-red-200' : totalUnackedCount > 0 && volume > 0 ? 'bg-amber-100 border border-amber-300' : 'bg-gray-100'}`} title="Sipariş Bildirim Sesi (Test etmek için tıklayın)">
+                                <i className={`fa-solid ${audioBlocked || !audioEnabled || volume === 0 ? 'fa-volume-xmark text-brand-red' : totalUnackedCount > 0 ? 'fa-bell text-amber-600 animate-bounce' : 'fa-volume-high text-gray-500'} w-4 text-center`}></i>
+                                {audioBlocked ? (
+                                    <span className="text-xs font-black text-brand-red px-1 select-none whitespace-nowrap">Sesi Aç (Tıkla)</span>
+                                ) : audioEnabled ? (
+                                    <input 
+                                        type="range" 
+                                        min="0" max="1" step="0.1" 
+                                        value={volume} 
+                                        onClick={(e) => e.stopPropagation()}
+                                        onChange={(e) => {
+                                            const v = parseFloat(e.target.value);
+                                            setVolume(v);
+                                            volumeRef.current = v;
+                                            localStorage.setItem('volume', v.toString());
+                                            if (v > 0) void playNotification(v);
+                                        }}
+                                        className="w-20 sm:w-24 accent-brand-red cursor-pointer shrink-0"
+                                    />
+                                ) : (
+                                    <span className="text-xs font-bold text-brand-red px-2 select-none whitespace-nowrap">Sesi Aç</span>
+                                )}
+                            </div>
+                            <button onClick={() => setActiveTab('settings')} className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${activeTab === 'settings' ? 'bg-brand-red text-white' : 'bg-gray-800 text-white hover:bg-gray-700'}`} title="Ayarlar">
+                                <i className="fa-solid fa-gear"></i>
+                            </button>
+                            <button
+                                onClick={async () => {
+                                    if (!confirm('Panelden çıkış yapmak istiyor musunuz? Ortak kullanılan cihazlarda müşteri verilerinin görünmemesi için önerilir.')) return;
+                                    try {
+                                        if (DIRECT_APP_API && getAppToken()) {
+                                            await fetch(`${DIRECT_APP_API}/api/admin/logout`, {
+                                                method: 'POST',
+                                                headers: directHeaders(false),
+                                            }).catch(() => {});
+                                        }
+                                        await fetch('/api/auth', { method: 'DELETE' });
+                                    } catch {
+                                        // yoksay
+                                    }
+                                    setAppToken('');
+                                    setAppAuthNeeded(false);
+                                    setIsAuthenticated(false);
+                                }}
+                                className="shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm bg-gray-100 text-gray-600 hover:bg-gray-200"
+                                title="Çıkış yap"
+                                aria-label="Çıkış yap"
+                            >
+                                <i className="fa-solid fa-arrow-right-from-bracket"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="w-full overflow-x-auto no-scrollbar overscroll-x-contain">
+                        <div className="flex bg-gray-100 p-1 rounded-xl panel-tabs glass-tabs w-full sm:w-max">
                             <button 
                                 onClick={() => setActiveTab('orders')}
-                                className={`whitespace-nowrap px-4 py-2 font-bold rounded-md transition-colors ${activeTab === 'orders' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors ${activeTab === 'orders' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 Masalar & Siparişler
                             </button>
+                            <button
+                                onClick={() => { setActiveTab('app'); setNewAppOrderCount(0); }}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors flex items-center gap-1.5 sm:gap-2 ${activeTab === 'app' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                            >
+                                <i className="fa-solid fa-mobile-screen-button"></i>
+                                Uygulama Siparişleri
+                                {(() => {
+                                    const activeCount = appOrders.filter(isAppOrderActive).length;
+                                    return activeCount > 0 ? (
+                                        <span className={`text-white text-xs font-black px-2 py-0.5 rounded-full ${newAppOrderCount > 0 ? 'bg-brand-red animate-pulse' : 'bg-brand-red/80'}`}>
+                                            {activeCount}
+                                        </span>
+                                    ) : null;
+                                })()}
+                            </button>
                             <button 
                                 onClick={() => setActiveTab('menu')}
-                                className={`whitespace-nowrap px-4 py-2 font-bold rounded-md transition-colors ${activeTab === 'menu' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors ${activeTab === 'menu' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 Menü Fiyatları
                             </button>
                             <button 
                                 onClick={() => setActiveTab('feedbacks')}
-                                className={`whitespace-nowrap px-4 py-2 font-bold rounded-md transition-colors ${activeTab === 'feedbacks' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
+                                className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-colors ${activeTab === 'feedbacks' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 Değerlendirmeler
                             </button>
                         </div>
-                        <div onClick={unlockAudio} className={`shrink-0 flex items-center gap-2 rounded-lg p-2 panel-tabs h-10 shadow-inner cursor-pointer transition-colors ${!audioEnabled ? 'bg-red-100 animate-pulse border border-red-200' : 'bg-gray-100'}`} title="Sipariş Bildirim Sesi">
-                            <i className={`fa-solid ${!audioEnabled || volume === 0 ? 'fa-volume-xmark text-brand-red' : 'fa-volume-high text-gray-500'} w-4 text-center`}></i>
-                            {audioEnabled ? (
-                                <input 
-                                    type="range" 
-                                    min="0" max="1" step="0.1" 
-                                    value={volume} 
-                                    onChange={(e) => {
-                                        const v = parseFloat(e.target.value);
-                                        setVolume(v);
-                                        localStorage.setItem('volume', v.toString());
-                                        if (v > 0) {
-                                            const el = document.getElementById('notificationSound') as HTMLAudioElement;
-                                            if (el) {
-                                                el.volume = v;
-                                                el.currentTime = 0;
-                                                el.play().catch(()=>{});
-                                            }
-                                        }
-                                    }}
-                                    className="w-20 sm:w-24 accent-brand-red cursor-pointer shrink-0"
-                                />
-                            ) : (
-                                <span className="text-xs font-bold text-brand-red px-2 select-none whitespace-nowrap">Ses Kapalı</span>
-                            )}
-                        </div>
-                        <button onClick={() => setActiveTab('settings')} className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${activeTab === 'settings' ? 'bg-brand-red text-white' : 'bg-gray-800 text-white hover:bg-gray-700'}`} title="Ayarlar">
-                            <i className="fa-solid fa-gear"></i>
-                        </button>
                     </div>
                 </div>
+
+                {adminData?.readOnly && (
+                    <div className="mb-4 sm:mb-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
+                        <i className="fa-solid fa-lock mt-0.5"></i>
+                        <div className="text-sm leading-snug">
+                            <p className="font-bold">Panel salt okunur modda çalışıyor.</p>
+                            <p className="opacity-80">
+                                Canlı veritabanı korunuyor: siparişler ve menü görüntülenir, hiçbir değişiklik kaydedilmez.
+                                Yazma iznini açmak için <code className="font-mono text-xs bg-amber-100 px-1 rounded">REDIS_READONLY=1</code> satırını kaldırın.
+                            </p>
+                        </div>
+                    </div>
+                )}
 
                 {activeTab === 'settings' && (
                     <div className="space-y-6 animate-fade-in">
@@ -1036,10 +1921,203 @@ export default function Panel() {
                                         <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-gray-800"></div>
                                     </label>
                                 </div>
+                                <div className="p-4 bg-gray-50 rounded-lg border border-gray-100 space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <h3 className="font-bold text-gray-900 text-lg">Sipariş Bildirim Sesi</h3>
+                                            <p className="text-sm text-gray-500">Yeni masa veya uygulama siparişi geldiğinde çalacak zil sesini seçip doğrudan buradan dinleyebilirsiniz.</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                setAlarmTestMsg(null);
+                                                const ok = await playNotification(Math.max(0.5, volume || 1));
+                                                setAlarmTestMsg(ok ? '🔊 Zil çalındı.' : '⚠️ Tarayıcı ses oynatmayı engelledi; aşağıdaki oynatıcıdan oynatın.');
+                                            }}
+                                            className="bg-brand-red hover:bg-brand-dark text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors shrink-0"
+                                        >
+                                            <i className="fa-solid fa-play mr-1.5"></i>
+                                            Zil Sesini Dinle
+                                        </button>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <select
+                                            value={alarmSound}
+                                            onChange={(e) => {
+                                                const next = e.target.value;
+                                                setAlarmSound(next);
+                                                alarmSoundRef.current = next;
+                                                localStorage.setItem('alarm_sound', next);
+                                                setAlarmTestMsg(null);
+                                            }}
+                                            className="bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                        >
+                                            <option value="/order-alarm.wav">Yemeksepeti / Tablet Zili (Yüksek Sesli)</option>
+                                            <option value="/notification.mp3">Klasik Bildirim Zili</option>
+                                            {customAlarmName && alarmSound.startsWith('data:audio/') && (
+                                                <option value={alarmSound}>Özel Ses: {customAlarmName}</option>
+                                            )}
+                                        </select>
+                                        <label className="cursor-pointer bg-gray-800 hover:bg-gray-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition-colors shrink-0 inline-flex items-center gap-1.5">
+                                            <i className="fa-solid fa-upload"></i>
+                                            <span>Kendi Sesini Yükle</span>
+                                            <input
+                                                type="file"
+                                                accept="audio/*"
+                                                className="hidden"
+                                                onChange={(e) => {
+                                                    const file = e.target.files?.[0];
+                                                    e.target.value = '';
+                                                    if (!file) return;
+                                                    if (!file.type.startsWith('audio/')) {
+                                                        setAlarmTestMsg('⚠️ Lütfen geçerli bir ses dosyası (.mp3, .wav, .ogg) seçin.');
+                                                        return;
+                                                    }
+                                                    if (file.size > 1_800_000) {
+                                                        setAlarmTestMsg('⚠️ Ses dosyası 1.8 MB boyutundan küçük olmalıdır.');
+                                                        return;
+                                                    }
+                                                    const reader = new FileReader();
+                                                    reader.onload = () => {
+                                                        const result = typeof reader.result === 'string' ? reader.result : '';
+                                                        if (!result.startsWith('data:audio/')) {
+                                                            setAlarmTestMsg('⚠️ Ses dosyası okunamadı.');
+                                                            return;
+                                                        }
+                                                        try {
+                                                            localStorage.setItem('alarm_sound', result);
+                                                            localStorage.setItem('alarm_sound_name', file.name);
+                                                            setAlarmSound(result);
+                                                            alarmSoundRef.current = result;
+                                                            setCustomAlarmName(file.name);
+                                                            setAlarmTestMsg(`✅ "${file.name}" yüklendi ve aktif edildi.`);
+                                                            void playNotification(Math.max(0.5, volume || 1));
+                                                        } catch {
+                                                            setAlarmTestMsg('⚠️ Tarayıcı depolama alanı doldu; daha küçük bir dosya seçin.');
+                                                        }
+                                                    };
+                                                    reader.readAsDataURL(file);
+                                                }}
+                                            />
+                                        </label>
+                                        {customAlarmName && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const fallback = '/order-alarm.wav';
+                                                    localStorage.setItem('alarm_sound', fallback);
+                                                    localStorage.removeItem('alarm_sound_name');
+                                                    setCustomAlarmName(null);
+                                                    setAlarmSound(fallback);
+                                                    alarmSoundRef.current = fallback;
+                                                    setAlarmTestMsg('Varsayılan zile dönüldü.');
+                                                }}
+                                                className="text-xs font-bold text-gray-500 hover:text-brand-red px-2.5 py-2 rounded-lg hover:bg-red-50 transition-colors"
+                                            >
+                                                Özel Sesi Kaldır
+                                            </button>
+                                        )}
+                                        <audio key={alarmSound} controls src={alarmSound} preload="auto" className="h-10 max-w-full" />
+                                    </div>
+                                    {alarmTestMsg && (
+                                        <p className="text-xs font-bold text-gray-700">{alarmTestMsg}</p>
+                                    )}
+                                </div>
                             </div>
                         </div>
 
-                        {/* Yazıcı Bağlantı Ayarları Card */}
+                        {/* KVKK Bilgilendirmesi */}
+                        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <h2 className="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
+                                <i className="fa-solid fa-shield-halved text-green-600"></i> Müşteri Verileri (KVKK)
+                            </h2>
+                            <ul className="text-sm text-gray-600 space-y-2 leading-relaxed list-disc pl-5">
+                                <li>
+                                    Uygulama siparişlerindeki ad, telefon ve adres bilgileri yalnızca siparişin hazırlanması ve
+                                    teslimi için kullanılır; pazarlama amacıyla kullanılmaz.
+                                </li>
+                                <li>
+                                    Bu bilgiler sipariş teslim edildikten sonra 1 hafta (veya aşağıdaki saklama süresi) dolduğunda otomatik olarak silinir (anonimleştirilir).
+                                    Erken silmek için sipariş kartındaki <strong>Verileri sil</strong> düğmesini kullanın.
+                                </li>
+                                <li>
+                                    Paneli yalnızca yetkili kişiler kullanmalıdır. Ortak kullanılan bir bilgisayarda işiniz
+                                    bitince sağ üstteki <strong>Çıkış</strong> düğmesine basın.
+                                </li>
+                                <li>
+                                    Sipariş bildirim e-postaları kişisel veri içermez; müşteri bilgileri yalnızca bu panelde görünür.
+                                </li>
+                            </ul>
+
+                            {DIRECT_APP_API && appAuthNeeded && (
+                                <DirectAppAuthCard
+                                    password={appAuthPassword}
+                                    onChangePassword={setAppAuthPassword}
+                                    loading={appAuthLoading}
+                                    error={appAuthError}
+                                    className="mt-4"
+                                    onSubmit={async () => {
+                                        const ok = await loginDirectAppApi(appAuthPassword);
+                                        if (ok) {
+                                            fetchAppOrders();
+                                            fetchAppAdmin();
+                                        }
+                                    }}
+                                />
+                            )}
+
+                            {appSettingsDraft && (
+                                <div className="mt-5 pt-5 border-t border-gray-200 space-y-4">
+                                    <div className="flex flex-wrap gap-3 text-xs">
+                                        <span className={`px-3 py-1.5 rounded-full font-bold border ${appSystemInfo?.sms?.configured ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                                            SMS Sağlayıcı: {appSystemInfo?.sms?.label || 'Mock'} ({appSystemInfo?.sms?.configured ? 'Hazır' : 'Anahtar Eksik'})
+                                        </span>
+                                        <span className={`px-3 py-1.5 rounded-full font-bold border ${appSystemInfo?.emailConfigured ? 'bg-green-50 text-green-700 border-green-200' : 'bg-gray-100 text-gray-600 border-gray-200'}`}>
+                                            E-posta Bildirimi: {appSystemInfo?.emailConfigured ? 'SMTP Hazır' : 'Konsol Modu'}
+                                        </span>
+                                    </div>
+                                    <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                                        <div className="flex-1">
+                                            <label className="block text-xs font-bold text-gray-700 mb-1">
+                                                Teslim sonrası kişisel veri saklama süresi (1–168 saat / varsayılan 1 hafta)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={168}
+                                                value={appSettingsDraft.retentionHours}
+                                                onChange={(e) => setAppSettingsDraft({ ...appSettingsDraft, retentionHours: Math.min(168, Math.max(1, Number(e.target.value) || 168)) })}
+                                                className="w-full sm:w-44 bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                            />
+                                        </div>
+                                        <button
+                                            onClick={saveAppRetention}
+                                            disabled={appAdminSaving}
+                                            className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            Süreyi Kaydet
+                                        </button>
+                                        <button
+                                            onClick={purgeAppPersonalData}
+                                            disabled={appAdminSaving}
+                                            className="bg-red-50 hover:bg-red-100 text-brand-red border border-red-200 font-bold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            Bekleyen Kişisel Verileri Şimdi Sil
+                                        </button>
+                                    </div>
+                                    {appSettingsDraft.lastPurgeAt && (
+                                        <p className="text-xs text-gray-500">
+                                            Son otomatik temizlik: {new Date(appSettingsDraft.lastPurgeAt).toLocaleString('tr-TR')} ({appSettingsDraft.lastPurgeCount ?? 0} kayıt)
+                                        </p>
+                                    )}
+                                    {appAdminMsg && (
+                                        <p className="text-sm font-bold text-green-700">{appAdminMsg}</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+
                         <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
                             <h2 className="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
                                 <i className="fa-solid fa-print"></i> Yazıcı Bağlantı Ayarları
@@ -1469,6 +2547,1276 @@ export default function Panel() {
                                 </div>
                             );
                         })}
+                    </div>
+                )}
+
+                {activeTab === 'app' && (
+                    <div className="space-y-5">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
+                            <div className="min-w-0">
+                                <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
+                                    <i className="fa-solid fa-mobile-screen-button text-brand-red"></i>
+                                    Uygulama Siparişleri
+                                </h2>
+                                <p className="text-sm text-gray-500 mt-1">
+                                    Mobil uygulamadan gelen paket servis ve gel al siparişleri. Masa siparişlerinden ayrıdır.
+                                </p>
+                            </div>
+                            <div className="w-full lg:w-auto shrink-0 overflow-x-auto no-scrollbar">
+                                <div className="flex bg-gray-100 p-1 rounded-lg w-max">
+                                    <button
+                                        onClick={() => setAppSubTab('orders')}
+                                        className={`whitespace-nowrap px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appSubTab === 'orders' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                    >
+                                        Siparişler
+                                    </button>
+                                    <button
+                                        onClick={() => { setAppSubTab('branch'); if (!appBranchDraft) fetchAppAdmin(); }}
+                                        className={`whitespace-nowrap px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appSubTab === 'branch' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                    >
+                                        Şube &amp; Ücretler
+                                    </button>
+                                    <button
+                                        onClick={() => { setAppSubTab('menu'); if (!appMenuDraft) fetchAppAdmin(); }}
+                                        className={`whitespace-nowrap px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appSubTab === 'menu' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                    >
+                                        Uygulama Menüsü
+                                    </button>
+                                    <button
+                                        onClick={() => { setAppSubTab('campaigns'); if (!appMenuDraft) fetchAppAdmin(); }}
+                                        className={`whitespace-nowrap px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appSubTab === 'campaigns' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                    >
+                                        Kampanyalar
+                                    </button>
+                                    <button
+                                        onClick={() => { setAppSubTab('codes'); if (!appMenuDraft) fetchAppAdmin(); }}
+                                        className={`whitespace-nowrap px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appSubTab === 'codes' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                    >
+                                        İndirim Kodları
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {appSubTab === 'orders' && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 py-2.5 shadow-sm">
+                                <div className="flex items-center gap-2 text-xs font-bold text-gray-500">
+                                    {unackedAppCount > 0 ? (
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                                            <i className="fa-solid fa-bell animate-bounce text-amber-600"></i>
+                                            {unackedAppCount} yeni sipariş onay bekliyor
+                                        </span>
+                                    ) : (
+                                        <span>Tüm gelen siparişler işleme alındı</span>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <div className="flex bg-gray-100 p-1 rounded-lg">
+                                        <button
+                                            onClick={() => setAppFilter('active')}
+                                            className={`px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appFilter === 'active' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                        >
+                                            Aktif
+                                        </button>
+                                        <button
+                                            onClick={() => setAppFilter('all')}
+                                            className={`px-3 py-1.5 text-sm font-bold rounded-md transition-colors ${appFilter === 'all' ? 'bg-white shadow text-brand-red' : 'text-gray-500 hover:text-gray-700'}`}
+                                        >
+                                            Tümü
+                                        </button>
+                                    </div>
+                                    <button
+                                        onClick={fetchAppOrders}
+                                        disabled={appOrdersLoading}
+                                        className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3.5 py-2 rounded-lg font-bold text-sm transition-colors disabled:opacity-50"
+                                        title="Yenile"
+                                    >
+                                        <i className={`fa-solid fa-rotate ${appOrdersLoading ? 'fa-spin' : ''}`}></i>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {DIRECT_APP_API && appAuthNeeded && (
+                            <DirectAppAuthCard
+                                password={appAuthPassword}
+                                onChangePassword={setAppAuthPassword}
+                                loading={appAuthLoading}
+                                error={appAuthError}
+                                onSubmit={async () => {
+                                    const ok = await loginDirectAppApi(appAuthPassword);
+                                    if (ok) {
+                                        fetchAppOrders();
+                                        fetchAppAdmin();
+                                    }
+                                }}
+                            />
+                        )}
+
+                        {appAdminMsg && (
+                            <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl px-4 py-3 text-sm font-bold">
+                                {appAdminMsg}
+                            </div>
+                        )}
+
+                        {appSubTab === 'branch' && (
+                            <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-5 shadow-sm">
+                                {appAdminLoading && !appBranchDraft ? (
+                                    <p className="text-sm text-gray-500">Şube ayarları yükleniyor...</p>
+                                ) : appBranchDraft ? (
+                                    <>
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Sipariş Alım Durumu</label>
+                                                <select
+                                                    value={appBranchDraft.statusMode || 'auto'}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, statusMode: e.target.value })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                >
+                                                    <option value="auto">Otomatik (Saatlere göre)</option>
+                                                    <option value="open">Açık (Her zaman al)</option>
+                                                    <option value="closed">Kapalı (Geçici kapalı)</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Açılış Saati</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.hours?.open || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, hours: { ...(appBranchDraft.hours || {}), open: e.target.value } })}
+                                                    placeholder="10:00"
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Kapanış Saati</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.hours?.close || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, hours: { ...(appBranchDraft.hours || {}), close: e.target.value } })}
+                                                    placeholder="23:00"
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Teslimat Ücreti (TL)</label>
+                                                <input
+                                                    type="number"
+                                                    value={appBranchDraft.deliveryFee ?? 0}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, deliveryFee: Number(e.target.value) })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Minimum Sepet (TL)</label>
+                                                <input
+                                                    type="number"
+                                                    value={appBranchDraft.minOrder ?? 0}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, minOrder: Number(e.target.value) })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Ücretsiz Teslimat Eşiği (TL)</label>
+                                                <input
+                                                    type="number"
+                                                    value={appBranchDraft.freeDeliveryOver ?? 0}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, freeDeliveryOver: Number(e.target.value) })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Tahmini Paket Süresi (dk)</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.deliveryEtaMinutes || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, deliveryEtaMinutes: e.target.value })}
+                                                    placeholder="35-45"
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Gel Al Hazırlık (dk)</label>
+                                                <input
+                                                    type="number"
+                                                    value={appBranchDraft.pickupReadyMinutes ?? 20}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, pickupReadyMinutes: Number(e.target.value) })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Şube Telefonu</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.phone || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, phone: e.target.value })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div className="md:col-span-2">
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Tam Adres</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.address || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, address: e.target.value })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Ana Sayfa Kısa Adres</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.shortAddress || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, shortAddress: e.target.value })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div className="md:col-span-2">
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Durum Notu (Müşteriye görünür)</label>
+                                                <input
+                                                    type="text"
+                                                    value={appBranchDraft.statusNote || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, statusNote: e.target.value })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-600 mb-1">Bildirim E-postası</label>
+                                                <input
+                                                    type="email"
+                                                    value={appBranchDraft.orderEmail || ''}
+                                                    onChange={(e) => setAppBranchDraft({ ...appBranchDraft, orderEmail: e.target.value })}
+                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="border-t border-gray-200 pt-5 space-y-4">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div>
+                                                    <h3 className="text-base font-black text-gray-800">Mesafeye Göre Bölge Alt Limitleri</h3>
+                                                    <p className="text-xs text-gray-500">Müşterinin haritadaki konumuna göre uygulanacak minimum sepet tutarları.</p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const zones = Array.isArray(appBranchDraft.deliveryZones) ? [...appBranchDraft.deliveryZones] : [];
+                                                        zones.push({ maxKm: null, minOrder: 400, label: 'Yeni bölge' });
+                                                        setAppBranchDraft({ ...appBranchDraft, deliveryZones: zones });
+                                                    }}
+                                                    className="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs px-3 py-2 rounded-lg transition-colors"
+                                                >
+                                                    <i className="fa-solid fa-plus mr-1"></i>
+                                                    Bölge Ekle
+                                                </button>
+                                            </div>
+                                            <div className="space-y-2.5">
+                                                {(Array.isArray(appBranchDraft.deliveryZones) ? appBranchDraft.deliveryZones : []).map((zone: any, zIdx: number) => (
+                                                    <div key={zIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-gray-50 border border-gray-200 rounded-lg p-3">
+                                                        <div className="sm:col-span-5">
+                                                            <label className="block text-[11px] font-bold text-gray-500 mb-1">Bölge Etiketi</label>
+                                                            <input
+                                                                type="text"
+                                                                value={zone.label || ''}
+                                                                onChange={(e) => {
+                                                                    const zones = [...(appBranchDraft.deliveryZones || [])];
+                                                                    zones[zIdx] = { ...zones[zIdx], label: e.target.value };
+                                                                    setAppBranchDraft({ ...appBranchDraft, deliveryZones: zones });
+                                                                }}
+                                                                placeholder="Örn. Yakın çevre (0 – 1 km)"
+                                                                className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                            />
+                                                        </div>
+                                                        <div className="sm:col-span-3">
+                                                            <label className="block text-[11px] font-bold text-gray-500 mb-1">Maks. Mesafe (km, boş=son)</label>
+                                                            <input
+                                                                type="number"
+                                                                step="0.1"
+                                                                min="0.1"
+                                                                value={zone.maxKm ?? ''}
+                                                                onChange={(e) => {
+                                                                    const raw = e.target.value;
+                                                                    const zones = [...(appBranchDraft.deliveryZones || [])];
+                                                                    zones[zIdx] = { ...zones[zIdx], maxKm: raw === '' ? null : Number(raw) };
+                                                                    setAppBranchDraft({ ...appBranchDraft, deliveryZones: zones });
+                                                                }}
+                                                                placeholder="Sınır yok"
+                                                                className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                            />
+                                                        </div>
+                                                        <div className="sm:col-span-3">
+                                                            <label className="block text-[11px] font-bold text-gray-500 mb-1">Min. Sipariş (TL)</label>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                step="50"
+                                                                value={zone.minOrder ?? 0}
+                                                                onChange={(e) => {
+                                                                    const zones = [...(appBranchDraft.deliveryZones || [])];
+                                                                    zones[zIdx] = { ...zones[zIdx], minOrder: Number(e.target.value) };
+                                                                    setAppBranchDraft({ ...appBranchDraft, deliveryZones: zones });
+                                                                }}
+                                                                className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                            />
+                                                        </div>
+                                                        <div className="sm:col-span-1 flex justify-end">
+                                                            <button
+                                                                type="button"
+                                                                disabled={(appBranchDraft.deliveryZones || []).length <= 1}
+                                                                onClick={() => {
+                                                                    const zones = (appBranchDraft.deliveryZones || []).filter((_: any, i: number) => i !== zIdx);
+                                                                    setAppBranchDraft({ ...appBranchDraft, deliveryZones: zones });
+                                                                }}
+                                                                className="text-gray-400 hover:text-brand-red p-2 disabled:opacity-30"
+                                                                title="Bölgeyi sil"
+                                                            >
+                                                                <i className="fa-solid fa-trash"></i>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-3.5 space-y-3">
+                                                <div>
+                                                    <h4 className="text-sm font-black text-amber-950">Uzak Mesafe Kademe Artışı</h4>
+                                                    <p className="text-xs text-amber-800">
+                                                        {appBranchDraft.distanceStep?.afterKm ?? 3} km sonrası her {appBranchDraft.distanceStep?.stepMeters ?? 100} m için +{appBranchDraft.distanceStep?.addMinOrder ?? 100} TL eklenir.
+                                                    </p>
+                                                </div>
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                                    <div>
+                                                        <label className="block text-[11px] font-bold text-amber-900 mb-1">Başlangıç (km)</label>
+                                                        <input
+                                                            type="number"
+                                                            step="0.5"
+                                                            min="0.5"
+                                                            value={appBranchDraft.distanceStep?.afterKm ?? 3}
+                                                            onChange={(e) => setAppBranchDraft({
+                                                                ...appBranchDraft,
+                                                                distanceStep: { ...(appBranchDraft.distanceStep || { stepMeters: 100, addMinOrder: 100 }), afterKm: Number(e.target.value) },
+                                                            })}
+                                                            className="w-full bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-[11px] font-bold text-amber-900 mb-1">Her Adım (metre)</label>
+                                                        <input
+                                                            type="number"
+                                                            step="10"
+                                                            min="10"
+                                                            value={appBranchDraft.distanceStep?.stepMeters ?? 100}
+                                                            onChange={(e) => setAppBranchDraft({
+                                                                ...appBranchDraft,
+                                                                distanceStep: { ...(appBranchDraft.distanceStep || { afterKm: 3, addMinOrder: 100 }), stepMeters: Number(e.target.value) },
+                                                            })}
+                                                            className="w-full bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-[11px] font-bold text-amber-900 mb-1">Eklenen Tutar (TL)</label>
+                                                        <input
+                                                            type="number"
+                                                            step="25"
+                                                            min="0"
+                                                            value={appBranchDraft.distanceStep?.addMinOrder ?? 100}
+                                                            onChange={(e) => setAppBranchDraft({
+                                                                ...appBranchDraft,
+                                                                distanceStep: { ...(appBranchDraft.distanceStep || { afterKm: 3, stepMeters: 100 }), addMinOrder: Number(e.target.value) },
+                                                            })}
+                                                            className="w-full bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex justify-end">
+                                            <button
+                                                onClick={saveAppRestaurant}
+                                                disabled={appAdminSaving}
+                                                className="bg-brand-red hover:bg-brand-dark text-white font-bold px-6 py-2.5 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                            >
+                                                {appAdminSaving ? 'Kaydediliyor...' : 'Şube Ayarlarını Kaydet'}
+                                            </button>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <p className="text-sm text-red-600 font-bold">Uygulama sunucusuna bağlanılamadı.</p>
+                                )}
+                            </div>
+                        )}
+
+                        {appSubTab === 'codes' && (
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
+                                    <div>
+                                        <p className="text-sm font-bold text-gray-800">İndirim &amp; Hediye Kodları</p>
+                                        <p className="text-xs text-gray-500 mt-0.5">
+                                            Ana sayfada kampanya kartı açmadan bağımsız kod oluşturabilir, mevcut kodları düzenleyip kapatabilirsiniz.
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={!appMenuDraft || (appMenuDraft.campaigns?.length || 0) >= 20}
+                                            onClick={() => {
+                                                if (!appMenuDraft) return;
+                                                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                                                let suffix = '';
+                                                for (let i = 0; i < 4; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
+                                                const code = `SB-${suffix}`;
+                                                const newCodeEntry = {
+                                                    id: `kod-${Date.now().toString(36)}`,
+                                                    title: `İndirim Kodu ${code}`,
+                                                    subtitle: 'Sepette geçerli özel indirim kodu',
+                                                    badge: code,
+                                                    image: '/images/promo-acilis-10.jpg',
+                                                    type: 'promo',
+                                                    targetId: '',
+                                                    code,
+                                                    discountType: 'percent',
+                                                    discountValue: 10,
+                                                    minSubtotal: 0,
+                                                    active: true,
+                                                    hiddenFromHome: true,
+                                                };
+                                                setAppMenuDraft({
+                                                    ...appMenuDraft,
+                                                    campaigns: [newCodeEntry, ...(appMenuDraft.campaigns || [])],
+                                                });
+                                            }}
+                                            className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            <i className="fa-solid fa-plus mr-1.5"></i>
+                                            Yeni Kod Oluştur
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => saveAppMenu()}
+                                            disabled={appAdminSaving || !appMenuDraft}
+                                            className="bg-brand-red hover:bg-brand-dark text-white font-bold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            {appAdminSaving ? 'Kaydediliyor...' : 'Kodları Kaydet'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {appMenuDraft ? (() => {
+                                    const codeEntries = (appMenuDraft.campaigns || [])
+                                        .map((camp: any, idx: number) => ({ camp, idx }))
+                                        .filter(({ camp }) => Boolean(camp.code) || Boolean(camp.hiddenFromHome));
+
+                                    if (codeEntries.length === 0) {
+                                        return (
+                                            <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-sm text-gray-500">
+                                                Henüz indirim kodu yok. Yukarıdan <strong>Yeni Kod Oluştur</strong> düğmesine basabilirsiniz.
+                                            </div>
+                                        );
+                                    }
+
+                                    return (
+                                        <div className="space-y-3">
+                                            {codeEntries.map(({ camp, idx }) => {
+                                                const updateCodeItem = (patch: Record<string, unknown>) => {
+                                                    const next = [...(appMenuDraft.campaigns || [])];
+                                                    next[idx] = { ...next[idx], ...patch };
+                                                    setAppMenuDraft({ ...appMenuDraft, campaigns: next });
+                                                };
+                                                const regenCode = () => {
+                                                    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                                                    let suffix = '';
+                                                    for (let i = 0; i < 4; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
+                                                    const nextCode = `SB-${suffix}`;
+                                                    updateCodeItem({
+                                                        code: nextCode,
+                                                        ...(camp.hiddenFromHome ? { title: `İndirim Kodu ${nextCode}`, badge: nextCode } : {}),
+                                                    });
+                                                };
+                                                return (
+                                                    <div key={camp.id || idx} className={`bg-white border rounded-xl p-4 shadow-sm space-y-3 ${camp.active === false ? 'border-gray-200 opacity-70' : 'border-gray-200'}`}>
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+                                                            <div className="flex flex-wrap items-center gap-2.5">
+                                                                <span className="font-mono font-black text-sm px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">
+                                                                    {camp.code || 'KODSUZ'}
+                                                                </span>
+                                                                {camp.hiddenFromHome ? (
+                                                                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                                                                        Sadece Kod (Ana sayfada gizli)
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-brand-red">
+                                                                        Kampanya: {camp.title}
+                                                                    </span>
+                                                                )}
+                                                                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 cursor-pointer">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={camp.active !== false}
+                                                                        onChange={(e) => updateCodeItem({ active: e.target.checked })}
+                                                                        className="accent-brand-red"
+                                                                    />
+                                                                    Aktif
+                                                                </label>
+                                                            </div>
+                                                            <div className="flex items-center gap-2">
+                                                                {camp.code && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            navigator.clipboard?.writeText(String(camp.code)).catch(() => {});
+                                                                            flashAppMsg(`📋 ${camp.code} panoya kopyalandı.`);
+                                                                        }}
+                                                                        className="text-xs font-bold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors"
+                                                                    >
+                                                                        <i className="fa-regular fa-copy mr-1"></i>
+                                                                        Kopyala
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (!confirm(`"${camp.code || camp.title}" kodu silinsin mi?`)) return;
+                                                                        setAppMenuDraft({
+                                                                            ...appMenuDraft,
+                                                                            campaigns: (appMenuDraft.campaigns || []).filter((_: any, i: number) => i !== idx),
+                                                                        });
+                                                                    }}
+                                                                    className="text-xs font-bold text-gray-500 hover:text-brand-red px-2.5 py-1 rounded-lg hover:bg-red-50 transition-colors"
+                                                                >
+                                                                    <i className="fa-solid fa-trash mr-1"></i>
+                                                                    Sil
+                                                                </button>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Kod</label>
+                                                                <div className="flex gap-1.5">
+                                                                    <input
+                                                                        type="text"
+                                                                        maxLength={24}
+                                                                        value={camp.code || ''}
+                                                                        onChange={(e) => {
+                                                                            const val = e.target.value.toUpperCase().replace(/[^A-Z0-9-_]/g, '');
+                                                                            updateCodeItem({
+                                                                                code: val,
+                                                                                ...(camp.hiddenFromHome ? { title: `İndirim Kodu ${val}`, badge: val.slice(0, 12) } : {}),
+                                                                            });
+                                                                        }}
+                                                                        placeholder="Örn. SB10"
+                                                                        className="flex-1 min-w-0 bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-black text-gray-900 uppercase"
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={regenCode}
+                                                                        className="bg-gray-800 hover:bg-gray-900 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg shrink-0"
+                                                                        title="Rastgele kod üret"
+                                                                    >
+                                                                        Üret
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">İndirim Tipi</label>
+                                                                <select
+                                                                    value={camp.discountType || 'percent'}
+                                                                    onChange={(e) => updateCodeItem({ discountType: e.target.value })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                >
+                                                                    <option value="percent">% Yüzde İndirim</option>
+                                                                    <option value="fixed">TL Sabit İndirim</option>
+                                                                </select>
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">İndirim Değeri</label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    value={camp.discountValue ?? 0}
+                                                                    onChange={(e) => updateCodeItem({ discountValue: Number(e.target.value) })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Min. Sepet Tutarı (TL)</label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    step="50"
+                                                                    value={camp.minSubtotal ?? 0}
+                                                                    onChange={(e) => updateCodeItem({ minSubtotal: Number(e.target.value) })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    );
+                                })() : (
+                                    <div className="bg-white border border-gray-200 rounded-xl p-6 text-center text-sm text-gray-500">
+                                        {appAdminLoading ? 'Kodlar yükleniyor...' : 'Uygulama sunucusuna bağlanılamadı.'}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {appSubTab === 'campaigns' && (
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
+                                    <p className="text-sm text-gray-600">
+                                        Ana sayfada görünen kampanya kartlarını ve sepette geçerli indirim kodlarını yönetin.
+                                    </p>
+                                    <div className="flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={!appMenuDraft || (appMenuDraft.campaigns?.length || 0) >= 20}
+                                            onClick={() => {
+                                                if (!appMenuDraft) return;
+                                                const randomSuffix = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(4, '9');
+                                                const newCampaign = {
+                                                    id: `kampanya-${Date.now().toString(36)}`,
+                                                    title: 'Yeni Kampanya',
+                                                    subtitle: 'Uygulamaya özel fırsat',
+                                                    badge: '%10',
+                                                    image: '/images/promo-acilis-10.jpg',
+                                                    type: 'promo',
+                                                    targetId: '',
+                                                    code: `SB${randomSuffix}`,
+                                                    discountType: 'percent',
+                                                    discountValue: 10,
+                                                    minSubtotal: 0,
+                                                    details: '',
+                                                    terms: '',
+                                                    active: true,
+                                                };
+                                                setAppMenuDraft({
+                                                    ...appMenuDraft,
+                                                    campaigns: [newCampaign, ...(appMenuDraft.campaigns || [])],
+                                                });
+                                            }}
+                                            className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            <i className="fa-solid fa-plus mr-1.5"></i>
+                                            Kampanya / Kod Ekle
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => saveAppMenu()}
+                                            disabled={appAdminSaving || !appMenuDraft}
+                                            className="bg-brand-red hover:bg-brand-dark text-white font-bold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            {appAdminSaving ? 'Kaydediliyor...' : 'Kampanyaları Kaydet'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {appMenuDraft ? (
+                                    (appMenuDraft.campaigns || []).filter((c: any) => !c.hiddenFromHome).length === 0 ? (
+                                        <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-sm text-gray-500">
+                                            Henüz ana sayfa kampanyası yok. Yukarıdan yeni kampanya ekleyebilirsiniz (bağımsız kodlar için <strong>İndirim Kodları</strong> sekmesini kullanın).
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-4">
+                                            {(appMenuDraft.campaigns || []).map((camp: any, cIdx: number) => {
+                                                if (camp.hiddenFromHome) return null;
+                                                const updateCamp = (patch: Record<string, unknown>) => {
+                                                    const next = [...(appMenuDraft.campaigns || [])];
+                                                    next[cIdx] = { ...next[cIdx], ...patch };
+                                                    setAppMenuDraft({ ...appMenuDraft, campaigns: next });
+                                                };
+                                                const generateCode = () => {
+                                                    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                                                    let code = 'SB-';
+                                                    for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+                                                    updateCamp({ code, badge: camp.badge || code });
+                                                };
+                                                return (
+                                                    <div key={camp.id || cIdx} className={`bg-white border rounded-xl p-4 shadow-sm space-y-3 ${camp.active === false ? 'border-gray-200 opacity-70' : 'border-gray-200'}`}>
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+                                                            <div className="flex items-center gap-3">
+                                                                <span className="font-black text-gray-800 text-sm">{camp.title || 'Kampanya'}</span>
+                                                                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 cursor-pointer">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={camp.active !== false}
+                                                                        onChange={(e) => updateCamp({ active: e.target.checked })}
+                                                                        className="accent-brand-red"
+                                                                    />
+                                                                    Aktif
+                                                                </label>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (!confirm(`"${camp.title || camp.id}" kampanyası silinsin mi?`)) return;
+                                                                    setAppMenuDraft({
+                                                                        ...appMenuDraft,
+                                                                        campaigns: (appMenuDraft.campaigns || []).filter((_: any, i: number) => i !== cIdx),
+                                                                    });
+                                                                }}
+                                                                className="text-xs font-bold text-gray-500 hover:text-brand-red px-2.5 py-1 rounded-lg hover:bg-red-50 transition-colors"
+                                                            >
+                                                                <i className="fa-solid fa-trash mr-1"></i>
+                                                                Kaldır
+                                                            </button>
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Başlık</label>
+                                                                <input
+                                                                    type="text"
+                                                                    maxLength={40}
+                                                                    value={camp.title || ''}
+                                                                    onChange={(e) => updateCamp({ title: e.target.value })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                            <div className="md:col-span-2">
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Alt Başlık</label>
+                                                                <input
+                                                                    type="text"
+                                                                    maxLength={60}
+                                                                    value={camp.subtitle || ''}
+                                                                    onChange={(e) => updateCamp({ subtitle: e.target.value })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Rozet (ör. SB10)</label>
+                                                                <input
+                                                                    type="text"
+                                                                    maxLength={12}
+                                                                    value={camp.badge || ''}
+                                                                    onChange={(e) => updateCamp({ badge: e.target.value })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Tür</label>
+                                                                <select
+                                                                    value={camp.type || 'promo'}
+                                                                    onChange={(e) => {
+                                                                        const nextType = e.target.value;
+                                                                        const fallbackTarget = nextType === 'category'
+                                                                            ? (appMenuDraft.categories[0]?.id || '')
+                                                                            : nextType === 'product'
+                                                                                ? (appMenuDraft.products[0]?.id || '')
+                                                                                : '';
+                                                                        updateCamp({ type: nextType, targetId: fallbackTarget });
+                                                                    }}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                                >
+                                                                    <option value="promo">Bilgi / Kod Kartı</option>
+                                                                    <option value="category">Kategoriye Yönlendir</option>
+                                                                    <option value="product">Ürüne Yönlendir</option>
+                                                                </select>
+                                                            </div>
+                                                            {camp.type === 'category' && (
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-gray-500 mb-1">Hedef Kategori</label>
+                                                                    <select
+                                                                        value={camp.targetId || ''}
+                                                                        onChange={(e) => updateCamp({ targetId: e.target.value })}
+                                                                        className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                                    >
+                                                                        {appMenuDraft.categories.map((cat: any) => (
+                                                                            <option key={cat.id} value={cat.id}>{cat.name}</option>
+                                                                        ))}
+                                                                    </select>
+                                                                </div>
+                                                            )}
+                                                            {camp.type === 'product' && (
+                                                                <div>
+                                                                    <label className="block text-[11px] font-bold text-gray-500 mb-1">Hedef Ürün</label>
+                                                                    <select
+                                                                        value={camp.targetId || ''}
+                                                                        onChange={(e) => updateCamp({ targetId: e.target.value })}
+                                                                        className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-900"
+                                                                    >
+                                                                        {appMenuDraft.products.map((prod: any) => (
+                                                                            <option key={prod.id} value={prod.id}>{prod.name}</option>
+                                                                        ))}
+                                                                    </select>
+                                                                </div>
+                                                            )}
+                                                            <div className="md:col-span-2">
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Görsel Yolu / Hazır Görsel</label>
+                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                    {camp.image && (
+                                                                        <img
+                                                                            key={camp.image}
+                                                                            src={camp.image}
+                                                                            alt={camp.title || 'Kampanya görseli'}
+                                                                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                                            className="w-8 h-8 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-100"
+                                                                        />
+                                                                    )}
+                                                                    <select
+                                                                        value={['/images/promo-acilis-10.jpg', '/images/promo-ucretsiz-teslimat.jpg', '/images/promo-gel-al.jpg', '/images/kampanya-ogle.jpg', '/images/kampanya-aile.jpg'].includes(camp.image) ? camp.image : 'custom'}
+                                                                        onChange={(e) => { if (e.target.value !== 'custom') updateCamp({ image: e.target.value }); }}
+                                                                        className="bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-gray-900"
+                                                                    >
+                                                                        <option value="/images/promo-acilis-10.jpg">Açılış %10</option>
+                                                                        <option value="/images/promo-ucretsiz-teslimat.jpg">Ücretsiz Teslimat</option>
+                                                                        <option value="/images/promo-gel-al.jpg">Gel Al</option>
+                                                                        <option value="/images/kampanya-ogle.jpg">Öğle Fırsatı</option>
+                                                                        <option value="/images/kampanya-aile.jpg">Aile Menü</option>
+                                                                        <option value="custom">Özel URL / Yüklenen</option>
+                                                                    </select>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={camp.image || ''}
+                                                                        onChange={(e) => updateCamp({ image: e.target.value })}
+                                                                        placeholder="/images/promo-acilis-10.jpg"
+                                                                        className="flex-1 min-w-[140px] bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-bold text-gray-900"
+                                                                    />
+                                                                    <label className="cursor-pointer bg-gray-800 hover:bg-gray-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg shrink-0 inline-flex items-center gap-1.5">
+                                                                        {uploadingImage === `campaign-${camp.id || cIdx}` ? (
+                                                                            <>
+                                                                                <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                                                                <span>Yükleniyor</span>
+                                                                            </>
+                                                                        ) : (
+                                                                            <>
+                                                                                <i className="fa-solid fa-camera"></i>
+                                                                                <span>Görsel Yükle</span>
+                                                                            </>
+                                                                        )}
+                                                                        <input
+                                                                            type="file"
+                                                                            accept="image/*"
+                                                                            className="hidden"
+                                                                            disabled={uploadingImage === `campaign-${camp.id || cIdx}`}
+                                                                            onChange={async (e) => {
+                                                                                const file = e.target.files?.[0];
+                                                                                e.target.value = '';
+                                                                                if (!file) return;
+                                                                                const url = await uploadImageToImgbb(`campaign-${camp.id || cIdx}`, file);
+                                                                                if (url) updateCamp({ image: url });
+                                                                            }}
+                                                                        />
+                                                                    </label>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-gray-50 border border-gray-200 rounded-lg p-3">
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">İndirim Kodu (opsiyonel)</label>
+                                                                <div className="flex gap-1.5">
+                                                                    <input
+                                                                        type="text"
+                                                                        maxLength={24}
+                                                                        value={camp.code || ''}
+                                                                        onChange={(e) => updateCamp({ code: e.target.value.toUpperCase().replace(/[^A-Z0-9-_]/g, '') })}
+                                                                        placeholder="Örn. SB10"
+                                                                        className="flex-1 min-w-0 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-black text-gray-900 uppercase"
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={generateCode}
+                                                                        className="bg-gray-800 hover:bg-gray-900 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg shrink-0"
+                                                                        title="Rastgele kod üret"
+                                                                    >
+                                                                        Üret
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">İndirim Tipi</label>
+                                                                <select
+                                                                    value={camp.discountType || 'percent'}
+                                                                    onChange={(e) => updateCamp({ discountType: e.target.value })}
+                                                                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                >
+                                                                    <option value="percent">% Yüzde İndirim</option>
+                                                                    <option value="fixed">TL Sabit İndirim</option>
+                                                                </select>
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">İndirim Değeri</label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    value={camp.discountValue ?? 0}
+                                                                    onChange={(e) => updateCamp({ discountValue: Number(e.target.value) })}
+                                                                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Min. Sepet (TL)</label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    step="50"
+                                                                    value={camp.minSubtotal ?? 0}
+                                                                    onChange={(e) => updateCamp({ minSubtotal: Number(e.target.value) })}
+                                                                    className="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                />
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Detay Açıklaması</label>
+                                                                <textarea
+                                                                    rows={2}
+                                                                    maxLength={400}
+                                                                    value={camp.details || ''}
+                                                                    onChange={(e) => updateCamp({ details: e.target.value })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-900"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[11px] font-bold text-gray-500 mb-1">Koşullar</label>
+                                                                <textarea
+                                                                    rows={2}
+                                                                    maxLength={240}
+                                                                    value={camp.terms || ''}
+                                                                    onChange={(e) => updateCamp({ terms: e.target.value })}
+                                                                    className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-900"
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )
+                                ) : (
+                                    <div className="bg-white border border-gray-200 rounded-xl p-6 text-center text-sm text-gray-500">
+                                        {appAdminLoading ? 'Kampanyalar yükleniyor...' : 'Uygulama sunucusuna bağlanılamadı.'}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {appSubTab === 'menu' && (
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
+                                    <p className="text-sm text-gray-600">
+                                        Uygulamadaki ürün fiyatlarını ve görünürlüğünü düzenleyin veya <strong>sbaspava.com</strong> QR menüsünden eşitleyin.
+                                    </p>
+                                    <div className="flex flex-wrap gap-2">
+                                        {menuData && (
+                                            <button
+                                                onClick={syncFromWebMenu}
+                                                disabled={appAdminSaving || !appMenuDraft}
+                                                className="bg-gray-800 hover:bg-gray-900 text-white font-bold px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                            >
+                                                <i className="fa-solid fa-arrows-rotate mr-1.5"></i>
+                                                sbaspava.com Menüsünü Uygulamaya Aktar
+                                            </button>
+                                        )}
+                                        <button
+                                            onClick={() => saveAppMenu()}
+                                            disabled={appAdminSaving || !appMenuDraft}
+                                            className="bg-brand-red hover:bg-brand-dark text-white font-bold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                                        >
+                                            {appAdminSaving ? 'Kaydediliyor...' : 'Menüyü Kaydet'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {appMenuDraft ? (
+                                    <div className="space-y-4">
+                                        {appMenuDraft.categories.map((cat: any) => {
+                                            const items = appMenuDraft.products.filter((p: any) => p.categoryId === cat.id);
+                                            if (items.length === 0) return null;
+                                            return (
+                                                <div key={cat.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3">
+                                                    <h3 className="text-lg font-black text-gray-800 border-b pb-2">{cat.name}</h3>
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                        {items.map((prod: any) => (
+                                                            <div key={prod.id} className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${prod.active === false ? 'bg-gray-50 opacity-60 border-gray-200' : 'bg-gray-50/60 border-gray-200'}`}>
+                                                                <div className="min-w-0 flex-1">
+                                                                    <p className="font-bold text-gray-900 truncate">{prod.name}</p>
+                                                                    <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 mt-1 cursor-pointer">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={prod.active !== false}
+                                                                            onChange={(e) => {
+                                                                                setAppMenuDraft({
+                                                                                    ...appMenuDraft,
+                                                                                    products: appMenuDraft.products.map((p: any) =>
+                                                                                        p.id === prod.id ? { ...p, active: e.target.checked } : p
+                                                                                    ),
+                                                                                });
+                                                                            }}
+                                                                            className="accent-brand-red"
+                                                                        />
+                                                                        Satışta
+                                                                    </label>
+                                                                </div>
+                                                                <div className="flex items-center gap-2 shrink-0">
+                                                                    <input
+                                                                        type="number"
+                                                                        value={prod.price ?? ''}
+                                                                        onChange={(e) => {
+                                                                            const val = Number(e.target.value);
+                                                                            setAppMenuDraft({
+                                                                                ...appMenuDraft,
+                                                                                products: appMenuDraft.products.map((p: any) =>
+                                                                                    p.id === prod.id ? { ...p, price: Number.isFinite(val) ? val : 0 } : p
+                                                                                ),
+                                                                            });
+                                                                        }}
+                                                                        className="w-24 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-gray-900"
+                                                                    />
+                                                                    <span className="text-xs font-bold text-gray-500">TL</span>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div className="bg-white border border-gray-200 rounded-xl p-6 text-center text-sm text-gray-500">
+                                        {appAdminLoading ? 'Uygulama menüsü yükleniyor...' : 'Uygulama sunucusuna bağlanılamadı.'}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {appSubTab === 'orders' && appOrdersError && (
+                            <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 flex items-start gap-3">
+                                <i className="fa-solid fa-triangle-exclamation mt-0.5"></i>
+                                <div className="text-sm">
+                                    <p className="font-bold">Uygulama siparişleri alınamadı.</p>
+                                    <p className="opacity-80">{appOrdersError}</p>
+                                </div>
+                            </div>
+                        )}
+
+                        {appSubTab === 'orders' && (() => {
+                            const visible = appOrders
+                                .filter((order: any) => appFilter === 'all' || isAppOrderActive(order))
+                                .slice()
+                                .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+                            if (appOrdersLoading && appOrders.length === 0) {
+                                return (
+                                    <div className="flex flex-col items-center justify-center py-16 text-gray-400 gap-3">
+                                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-red"></div>
+                                        <span className="text-sm font-bold">Siparişler yükleniyor...</span>
+                                    </div>
+                                );
+                            }
+
+                            if (visible.length === 0) {
+                                return (
+                                    <div className="bg-white border border-gray-200 rounded-xl p-10 text-center">
+                                        <i className="fa-solid fa-mobile-screen-button text-3xl text-gray-300"></i>
+                                        <p className="font-bold text-gray-600 mt-3">
+                                            {appFilter === 'active' ? 'Şu an aktif uygulama siparişi yok.' : 'Henüz uygulama siparişi yok.'}
+                                        </p>
+                                        <p className="text-sm text-gray-400 mt-1">
+                                            Uygulamadan yeni bir sipariş geldiğinde otomatik olarak burada görünür.
+                                        </p>
+                                    </div>
+                                );
+                            }
+
+                            return (
+                                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                                    {visible.map((order: any) => {
+                                        const isAnonymized = isAppOrderAnonymized(order);
+                                        const status = isAnonymized
+                                            ? { label: 'Veriler Silindi', chip: 'bg-gray-100 text-gray-600 border-gray-200', dot: 'bg-gray-400' }
+                                            : (APP_STATUS[order.status] || APP_STATUS.received);
+                                        const next = isAnonymized ? null : appNextStatus(order);
+                                        const isDelivery = order.type === 'delivery';
+                                        const itemCount = (order.items || []).reduce((sum: number, item: any) => sum + Number(item.quantity ?? item.qty ?? 0), 0);
+                                        const created = new Date(order.createdAt);
+                                        const minutesAgo = Math.max(0, Math.round((Date.now() - created.getTime()) / 60000));
+                                        return (
+                                            <div key={order.id} className={`glass-card bg-white rounded-xl border shadow-sm overflow-hidden flex flex-col ${isAnonymized || order.status === 'delivered' || order.status === 'cancelled' ? 'border-gray-200 opacity-90' : 'border-gray-200 border-l-4 border-l-brand-red'}`}>
+                                                <div className="flex items-start justify-between gap-3 p-4 pb-3">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className={`text-xs font-black px-2.5 py-1 rounded-full flex items-center gap-1.5 ${isDelivery ? 'bg-brand-red/10 text-brand-red' : 'bg-blue-50 text-blue-700'}`}>
+                                                            <i className={`fa-solid ${isDelivery ? 'fa-motorcycle' : 'fa-bag-shopping'}`}></i>
+                                                            {isDelivery ? 'Paket Servis' : 'Gel Al'}
+                                                        </span>
+                                                        <span className="text-xs font-bold text-gray-400">{order.id}</span>
+                                                    </div>
+                                                    <span className={`shrink-0 text-xs font-black px-2.5 py-1 rounded-full border flex items-center gap-1.5 ${status.chip}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`}></span>
+                                                        {status.label}
+                                                    </span>
+                                                </div>
+
+                                                <div className="px-4 pb-3 space-y-1">
+                                                    <div className="flex items-center justify-between gap-3">
+                                                        {isAnonymized ? (
+                                                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 bg-gray-100 border border-gray-200 px-2.5 py-1 rounded-lg">
+                                                                <i className="fa-solid fa-shield-halved text-gray-400"></i>
+                                                                Kişisel veriler silindi (Anonim)
+                                                            </span>
+                                                        ) : (
+                                                            <span className="font-black text-gray-900 truncate">{order.customer?.name || 'Müşteri bilgisi yok'}</span>
+                                                        )}
+                                                        <span className="text-xs font-bold text-gray-400 shrink-0" title={created.toLocaleString('tr-TR')}>
+                                                            {created.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                                                            {minutesAgo > 0 ? ` · ${minutesAgo} dk` : ' · yeni'}
+                                                        </span>
+                                                    </div>
+                                                    {isAnonymized ? (
+                                                        order.anonymizedAt ? (
+                                                            <p className="text-xs text-gray-400">
+                                                                Silinme: {new Date(order.anonymizedAt).toLocaleString('tr-TR')}
+                                                            </p>
+                                                        ) : null
+                                                    ) : (
+                                                        <>
+                                                            {order.customer?.phone ? (
+                                                                <a href={`tel:${order.customer.phone}`} className="text-sm font-bold text-gray-600 hover:text-brand-red transition-colors inline-flex items-center gap-1.5">
+                                                                    <i className="fa-solid fa-phone text-xs"></i>
+                                                                    {formatPhone(order.customer.phone)}
+                                                                </a>
+                                                            ) : null}
+                                                            {isDelivery ? (
+                                                                <div className="space-y-1">
+                                                                    <p className="text-sm text-gray-600 flex items-start gap-1.5 leading-snug">
+                                                                        <i className="fa-solid fa-location-dot text-xs text-gray-400 mt-1"></i>
+                                                                        <span>{order.customer?.address || 'Adres belirtilmemiş'}</span>
+                                                                    </p>
+                                                                    {order.customer?.location &&
+                                                                        Number.isFinite(Number(order.customer.location.latitude)) &&
+                                                                        Number.isFinite(Number(order.customer.location.longitude)) ? (
+                                                                        <a
+                                                                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${Number(order.customer.location.latitude)},${Number(order.customer.location.longitude)}`)}`}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-red hover:underline"
+                                                                        >
+                                                                            <i className="fa-solid fa-map-pin"></i>
+                                                                            Haritada Aç
+                                                                            {typeof order.distanceKm === 'number' ? ` (${order.distanceKm} km)` : ''}
+                                                                        </a>
+                                                                    ) : null}
+                                                                </div>
+                                                            ) : (
+                                                                <p className="text-sm text-gray-600 flex items-start gap-1.5 leading-snug">
+                                                                    <i className="fa-solid fa-clock text-xs text-gray-400 mt-1"></i>
+                                                                    <span>
+                                                                        {order.customer?.pickupTime || order.pickupTime
+                                                                            ? `Alım saati: ${new Date(order.customer?.pickupTime || order.pickupTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`
+                                                                            : 'En kısa sürede gel alacak'}
+                                                                    </span>
+                                                                </p>
+                                                            )}
+                                                        </>
+                                                    )}
+                                                </div>
+
+                                                <div className="mx-4 border-t border-dashed border-gray-200"></div>
+
+                                                <div className="px-4 py-3 flex-1">
+                                                    <ul className="space-y-1.5">
+                                                        {(order.items || []).map((item: any, index: number) => (
+                                                            <li key={index} className="flex items-start justify-between gap-3 text-sm">
+                                                                <span className="text-gray-700 font-semibold">
+                                                                    <span className="text-brand-red font-black">{item.quantity ?? item.qty}x</span> {item.name}
+                                                                    {Array.isArray(item.extras) && item.extras.length > 0 ? (
+                                                                        <span className="block text-xs text-gray-500 font-normal pl-6">
+                                                                            + {item.extras.map((e: any) => e.name).join(', ')}
+                                                                        </span>
+                                                                    ) : null}
+                                                                    {Array.isArray(item.removals) && item.removals.length > 0 ? (
+                                                                        <span className="block text-xs text-gray-500 font-normal pl-6">
+                                                                            {item.removals.join(', ')} çıkarılsın
+                                                                        </span>
+                                                                    ) : null}
+                                                                    {item.note ? (
+                                                                        <span className="block text-xs text-yellow-700 font-normal pl-6">“{item.note}”</span>
+                                                                    ) : null}
+                                                                </span>
+                                                                <span className="text-gray-500 shrink-0">
+                                                                    ₺{Number(item.lineTotal ?? Number(item.price || 0) * Number(item.quantity ?? item.qty ?? 0)).toFixed(2)}
+                                                                </span>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                    {order.note ? (
+                                                        <div className="mt-3 flex items-start gap-2 bg-yellow-50 border-l-4 border-yellow-400 px-3 py-2 rounded-r-lg">
+                                                            <i className="fa-solid fa-comment-dots text-yellow-500 mt-0.5 shrink-0"></i>
+                                                            <span className="text-sm text-yellow-900 font-semibold leading-snug">{order.note}</span>
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+
+                                                <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 space-y-1">
+                                                    <div className="flex justify-between text-xs text-gray-500 font-semibold">
+                                                        <span>{itemCount} ürün · {paymentLabel(order.payment)}</span>
+                                                        <span>{isDelivery && Number(order.deliveryFee) > 0 ? `Teslimat ₺${Number(order.deliveryFee).toFixed(2)}` : isDelivery ? 'Teslimat ücretsiz' : `Ara toplam ₺${Number(order.subtotal || 0).toFixed(2)}`}</span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="font-bold text-gray-600">Toplam</span>
+                                                        <span className="font-black text-xl text-brand-red">₺{Number(order.total || 0).toFixed(2)}</span>
+                                                    </div>
+                                                </div>
+
+                                                <div className="px-4 py-3 border-t border-gray-200 flex flex-wrap items-center gap-2">
+                                                    {next ? (
+                                                        <button
+                                                            onClick={() => updateAppOrder(order.id, next)}
+                                                            className="w-full sm:w-auto sm:flex-1 bg-brand-red hover:bg-brand-dark active:scale-[0.99] text-white font-bold px-4 py-3 sm:py-2.5 rounded-lg text-sm transition-all"
+                                                        >
+                                                            {next === 'delivered' ? 'Teslim Edildi' : `${appStatusLabel(next)} olarak işaretle`}
+                                                        </button>
+                                                    ) : (
+                                                        <span className="w-full sm:w-auto sm:flex-1 text-center text-sm font-bold text-gray-400 py-2.5">
+                                                            {isAnonymized
+                                                                ? 'Kişisel veriler silindi'
+                                                                : order.status === 'cancelled'
+                                                                    ? 'Sipariş iptal edildi'
+                                                                    : 'Sipariş tamamlandı'}
+                                                        </span>
+                                                    )}
+                                                    {!isAnonymized && order.status !== 'cancelled' && order.status !== 'delivered' && (
+                                                        <button
+                                                            onClick={() => { if (confirm('Bu siparişi iptal etmek istediğinize emin misiniz?')) updateAppOrder(order.id, 'cancelled'); }}
+                                                            className="flex-1 sm:flex-none bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors"
+                                                        >
+                                                            İptal
+                                                        </button>
+                                                    )}
+                                                    {!isAnonymized && (
+                                                        <button
+                                                            onClick={() => printAppOrder(order)}
+                                                            title="Termal yazıcıdan fiş yazdır"
+                                                            className="flex-1 sm:flex-none bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors"
+                                                        >
+                                                            <i className="fa-solid fa-print mr-1.5"></i>
+                                                            Yazdır
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        onClick={() => anonymizeAppOrder(order.id)}
+                                                        disabled={isAnonymized}
+                                                        title="Ad, telefon ve adresi kalıcı olarak sil"
+                                                        className="flex-1 sm:flex-none bg-transparent hover:bg-red-50 text-gray-500 hover:text-brand-red border border-gray-200 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+                                                    >
+                                                        <i className="fa-solid fa-eraser mr-1.5"></i>
+                                                        {isAnonymized ? 'Silindi' : 'Verileri sil'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            );
+                        })()}
                     </div>
                 )}
 
@@ -2097,7 +4445,7 @@ export default function Panel() {
                 );
             })()}
             
-            <audio id="notificationSound" src="/notification.mp3" preload="auto"></audio>
+            <audio id="notificationSound" src={alarmSound} preload="auto"></audio>
 
             {activeTab === 'feedbacks' && (() => {
                 const feedbacks: any[] = Array.isArray(adminData?.feedbacks) ? adminData.feedbacks : [];
@@ -2179,6 +4527,30 @@ export default function Panel() {
             <style dangerouslySetInnerHTML={{__html: `
                 .animate-fade-in { animation: fadeIn 0.3s ease-in-out; }
                 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+                /* Liquid glass: sekmeler ve kartlar için hafif buzlu cam */
+                .glass-tabs {
+                    background: rgba(255, 255, 255, 0.55) !important;
+                    backdrop-filter: blur(14px) saturate(170%);
+                    -webkit-backdrop-filter: blur(14px) saturate(170%);
+                    border: 1px solid rgba(255, 255, 255, 0.75);
+                    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 3px rgba(15, 23, 42, 0.06);
+                }
+                .glass-card {
+                    background: rgba(255, 255, 255, 0.72) !important;
+                    backdrop-filter: blur(16px) saturate(160%);
+                    -webkit-backdrop-filter: blur(16px) saturate(160%);
+                    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(15, 23, 42, 0.05);
+                }
+                .midnight-dark .glass-tabs,
+                .midnight-dark .glass-card {
+                    background: rgba(30, 41, 59, 0.72) !important;
+                    border-color: rgba(148, 163, 184, 0.22) !important;
+                    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+                }
+                @media (prefers-reduced-transparency: reduce) {
+                    .glass-tabs, .glass-card { backdrop-filter: none; -webkit-backdrop-filter: none; background: #fff !important; }
+                }
                 
                 /* Midnight Blue Dark Mode */
                 .midnight-dark { background-color: #0b1120 !important; color: #f8fafc !important; }

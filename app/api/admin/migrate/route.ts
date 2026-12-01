@@ -1,6 +1,6 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
 import { redis } from '@/lib/redis';
 import { ADMIN_REV_KEY, TABLES_REV_KEY, FEEDBACKS_REV_KEY } from '@/lib/revision';
 
@@ -12,9 +12,7 @@ import { ADMIN_REV_KEY, TABLES_REV_KEY, FEEDBACKS_REV_KEY } from '@/lib/revision
  * Birden Fazla kez çalıştırılabilir.
  */
 export async function POST() {
-    const cookieStore = await cookies();
-    const auth = cookieStore.get('admin_auth');
-    if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
         const created: string[] = [];

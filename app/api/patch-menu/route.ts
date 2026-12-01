@@ -1,10 +1,17 @@
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
-import { redis } from '@/lib/redis';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
+import { redis, REDIS_READONLY } from '@/lib/redis';
 import newMenuData from '../../../data/menu.json';
 
 export async function GET() {
+    if (!(await isPanelAuthenticated())) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (REDIS_READONLY) {
+        return NextResponse.json({ error: true, message: 'Panel salt okunur modda.' }, { status: 503 });
+    }
     try {
         const currentMenuData = await redis.get('aspava:menu');
         if (!currentMenuData) return NextResponse.json({ error: 'Menu not found in Redis' });

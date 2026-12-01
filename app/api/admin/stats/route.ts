@@ -1,7 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { redis } from '@/lib/redis';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
+import { redis, REDIS_READONLY } from '@/lib/redis';
 
 /**
  * Popüler ürün istatistikleri.
@@ -10,9 +10,7 @@ import { redis } from '@/lib/redis';
  * bir kereliğine orderLog'dan hesaplanır ve hash'e yazılır.
  */
 export async function GET() {
-    const cookieStore = await cookies();
-    const auth = cookieStore.get('admin_auth');
-    if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
         let counts: Record<string, number> = {};
@@ -30,7 +28,7 @@ export async function GET() {
                     counts[item.name] = (counts[item.name] || 0) + (Number(item.qty) || 1);
                 }
             }
-            if (Object.keys(counts).length > 0) {
+            if (Object.keys(counts).length > 0 && !REDIS_READONLY) {
                 try {
                     await redis.hset('aspava:stats:v1', counts);
                 } catch {}

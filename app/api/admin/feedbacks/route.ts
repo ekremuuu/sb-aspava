@@ -1,13 +1,11 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
 import { redis } from '@/lib/redis';
 import { getFeedbacksRev } from '@/lib/revision';
 
 export async function GET() {
-    const cookieStore = await cookies();
-    const auth = cookieStore.get('admin_auth');
-    if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
         const rawFeedbacks: any = await redis.get('aspava:feedbacks');

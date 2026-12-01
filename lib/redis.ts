@@ -6,6 +6,13 @@ export const redis = new Redis({
 });
 
 /**
+ * Canlı veritabanı paylaşımlı olduğu için, paneli sadece GÖRÜNTÜLEME modunda
+ * çalıştırmak istediğimizde `REDIS_READONLY=1` verilir. Bu modda yalnızca
+ * okuma uçları kullanılmalı; yazma yapan yollar erken çıkar.
+ */
+export const REDIS_READONLY = process.env.REDIS_READONLY === '1';
+
+/**
  * Pasif masaları temizler.
  * NOT: `changed` true olsa bile bu fonksiyon SADECE bellek üzerinde değişiklik yapar.
  * Okuma amaçlı isteklerde (polling) sonucu Redis'e yazmak, aynı anda yapılan

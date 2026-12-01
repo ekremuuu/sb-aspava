@@ -1,6 +1,6 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { redis, cleanInactiveTablesDetail } from '@/lib/redis';
+import { redis, cleanInactiveTablesDetail, REDIS_READONLY } from '@/lib/redis';
 import { triggerPusherEdge } from '@/lib/pusherEdge';
 import { getTablesRev, bumpTableRevisions } from '@/lib/revision';
 
@@ -9,6 +9,9 @@ function generateUUID() {
 }
 
 export async function POST(request: Request) {
+    if (REDIS_READONLY) {
+        return NextResponse.json({ error: true, message: 'Salt okunur mod.' }, { status: 503 });
+    }
     try {
         const { tableId, sessionId, urlSessionId, locationVerified, pinCode, rev } = await request.json();
 

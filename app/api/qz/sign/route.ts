@@ -1,4 +1,5 @@
 export const runtime = 'edge';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
 
 const PRIVATE_KEY_PEM = `-----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCcoPmJITNUBIMz
@@ -43,6 +44,9 @@ function pemToArrayBuffer(pem: string) {
 }
 
 export async function POST(req: Request) {
+    if (!(await isPanelAuthenticated())) {
+        return new Response('Unauthorized', { status: 401 });
+    }
     try {
         const { request } = await req.json();
         if (!request) {

@@ -92,6 +92,16 @@
             }
         }
 
+        /* Yatay kaydırılan sekme çubuğu: scrollbar gizli, kaydırma aktif */
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
         /* Hero Background with playful pattern */
         .hero-bg { background-color: #1a1a1a; background-image: linear-gradient(to bottom, rgba(0,0,0,0.4), rgba(0,0,0,0.8)), url('/tas_firin.jpg'); background-size: cover; background-position: center; background-attachment: fixed; position: relative; }
         

@@ -1,9 +1,12 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { redis } from '@/lib/redis';
+import { redis, REDIS_READONLY } from '@/lib/redis';
 import { bumpFeedbackRevisions } from '@/lib/revision';
 
 export async function POST(request: Request) {
+    if (REDIS_READONLY) {
+        return NextResponse.json({ error: true, message: 'Salt okunur mod.' }, { status: 503 });
+    }
     try {
         const { rating, comment, tableId } = await request.json();
         if (!rating || typeof rating !== 'number' || rating < 1 || rating > 5) {

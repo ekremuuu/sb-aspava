@@ -1,10 +1,13 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { redis } from '@/lib/redis';
+import { redis, REDIS_READONLY } from '@/lib/redis';
 import { triggerPusherEdge } from '@/lib/pusherEdge';
 import { bumpTableRevisions } from '@/lib/revision';
 
 export async function POST(request: Request) {
+    if (REDIS_READONLY) {
+        return NextResponse.json({ error: true, message: 'Salt okunur mod.' }, { status: 503 });
+    }
     try {
         const { tableId, sessionId, items, note } = await request.json();
         const db: any = await redis.get('aspava:tables');

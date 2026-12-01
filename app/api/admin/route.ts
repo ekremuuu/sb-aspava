@@ -1,14 +1,12 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { redis, cleanInactiveTablesDetail } from '@/lib/redis';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
+import { redis, cleanInactiveTablesDetail, REDIS_READONLY } from '@/lib/redis';
 import { triggerPusherEdge } from '@/lib/pusherEdge';
 import { getAdminRev, bumpAdminRevision, bumpTableRevisions } from '@/lib/revision';
 
 export async function GET(request: Request) {
-    const cookieStore = await cookies();
-    const auth = cookieStore.get('admin_auth');
-    if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
         const url = new URL(request.url);
@@ -45,6 +43,7 @@ export async function GET(request: Request) {
             settings: db.settings,
             orderCounter: db.orderCounter,
             rev,
+            readOnly: REDIS_READONLY,
         }, {
             headers: { 'Cache-Control': 'no-store' },
         });
@@ -54,9 +53,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-    const cookieStore = await cookies();
-    const auth = cookieStore.get('admin_auth');
-    if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (REDIS_READONLY) return NextResponse.json({ error: true, message: 'Panel salt okunur modda.' }, { status: 503 });
 
     try {
         const { action, tableId, orderId, status, fromTableId, toTableId, items, settings } = await request.json();

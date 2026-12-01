@@ -1,8 +1,8 @@
 export const runtime = 'edge';
 export const revalidate = 60;
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { redis } from '@/lib/redis';
+import { isPanelAuthenticated } from '@/lib/panelAuth';
+import { redis, REDIS_READONLY } from '@/lib/redis';
 
 export async function GET() {
     try {
@@ -20,9 +20,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-    const cookieStore = await cookies();
-    const auth = cookieStore.get('admin_auth');
-    if (!auth || auth.value !== 'true') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (REDIS_READONLY) return NextResponse.json({ error: true, message: 'Panel salt okunur modda.' }, { status: 503 });
 
     try {
         const newMenuData = await request.json();

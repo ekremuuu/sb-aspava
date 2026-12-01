@@ -2681,16 +2681,6 @@ export default function Panel() {
                                             Tümü
                                         </button>
                                     </div>
-                                    {appFilter === 'all' && appOrders.some((o: any) => isAppOrderAnonymized(o) || o.status === 'delivered' || o.status === 'cancelled') && (
-                                        <button
-                                            onClick={cleanupFinishedAppOrders}
-                                            className="bg-red-50 hover:bg-red-100 text-brand-red border border-red-200 px-3 py-2 rounded-lg font-bold text-xs transition-colors"
-                                            title="Teslim edilen, iptal edilen ve silinmiş tüm geçmiş kayıtlarını temizle"
-                                        >
-                                            <i className="fa-solid fa-trash-can mr-1.5"></i>
-                                            Geçmişi Temizle
-                                        </button>
-                                    )}
                                     <button
                                         onClick={fetchAppOrders}
                                         disabled={appOrdersLoading}
@@ -2699,6 +2689,16 @@ export default function Panel() {
                                     >
                                         <i className={`fa-solid fa-rotate ${appOrdersLoading ? 'fa-spin' : ''}`}></i>
                                     </button>
+                                    {appFilter === 'all' && appOrders.some((o: any) => isAppOrderAnonymized(o) || o.status === 'delivered' || o.status === 'cancelled') && (
+                                        <button
+                                            onClick={cleanupFinishedAppOrders}
+                                            className="px-2 py-1 rounded text-[11px] font-medium text-gray-400 hover:text-red-600 hover:bg-red-50 border border-gray-200 transition-colors"
+                                            title="Teslim edilen, iptal edilen ve silinmiş tüm geçmiş kayıtlarını kalıcı olarak sil"
+                                        >
+                                            <i className="fa-solid fa-trash-can mr-1 text-[10px]"></i>
+                                            Temizle
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -3914,10 +3914,10 @@ export default function Panel() {
                                                         <button
                                                             onClick={() => deleteAppOrder(order.id)}
                                                             title="Bu kaydı geçmişten kalıcı olarak kaldır"
-                                                            className="flex-1 sm:flex-none bg-red-50 hover:bg-red-100 text-brand-red border border-red-200 font-bold px-3.5 py-3 sm:py-2.5 rounded-lg text-sm transition-colors"
+                                                            className="sm:flex-none bg-transparent hover:bg-red-50 text-gray-400 hover:text-red-600 border border-gray-200 font-medium px-2.5 py-2 rounded-lg text-xs transition-colors"
                                                         >
-                                                            <i className="fa-solid fa-trash-can mr-1.5"></i>
-                                                            Kaydı sil
+                                                            <i className="fa-solid fa-trash-can mr-1 text-[11px]"></i>
+                                                            Sil
                                                         </button>
                                                     )}
                                                 </div>

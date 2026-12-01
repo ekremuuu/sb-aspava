@@ -3502,9 +3502,17 @@ export default function Panel() {
                         {appSubTab === 'menu' && (
                             <div className="space-y-4">
                                 <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
-                                    <p className="text-sm text-gray-600">
-                                        Uygulamadaki ürün fiyatlarını ve görünürlüğünü düzenleyin veya <strong>sbaspava.com</strong> QR menüsünden eşitleyin.
-                                    </p>
+                                    <div className="space-y-1">
+                                        <p className="text-sm text-gray-600">
+                                            Uygulamadaki ürün fiyatlarını, görünürlüğünü ve <strong>Çok Sevilenler</strong> vitrinini düzenleyin.
+                                        </p>
+                                        {appMenuDraft && (
+                                            <p className="text-xs font-bold text-amber-700">
+                                                <i className="fa-solid fa-star text-amber-500 mr-1"></i>
+                                                Çok Sevilen seçili: {(appMenuDraft.products || []).filter((p: any) => p.featured).length} ürün (uygulamada en fazla ilk 8 görünür)
+                                            </p>
+                                        )}
+                                    </div>
                                     <div className="flex flex-wrap gap-2">
                                         {menuData && (
                                             <button
@@ -3539,22 +3547,41 @@ export default function Panel() {
                                                             <div key={prod.id} className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${prod.active === false ? 'bg-gray-50 opacity-60 border-gray-200' : 'bg-gray-50/60 border-gray-200'}`}>
                                                                 <div className="min-w-0 flex-1">
                                                                     <p className="font-bold text-gray-900 truncate">{prod.name}</p>
-                                                                    <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 mt-1 cursor-pointer">
-                                                                        <input
-                                                                            type="checkbox"
-                                                                            checked={prod.active !== false}
-                                                                            onChange={(e) => {
-                                                                                setAppMenuDraft({
-                                                                                    ...appMenuDraft,
-                                                                                    products: appMenuDraft.products.map((p: any) =>
-                                                                                        p.id === prod.id ? { ...p, active: e.target.checked } : p
-                                                                                    ),
-                                                                                });
-                                                                            }}
-                                                                            className="accent-brand-red"
-                                                                        />
-                                                                        Satışta
-                                                                    </label>
+                                                                    <div className="flex flex-wrap items-center gap-3 mt-1">
+                                                                        <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
+                                                                            <input
+                                                                                type="checkbox"
+                                                                                checked={prod.active !== false}
+                                                                                onChange={(e) => {
+                                                                                    setAppMenuDraft({
+                                                                                        ...appMenuDraft,
+                                                                                        products: appMenuDraft.products.map((p: any) =>
+                                                                                            p.id === prod.id ? { ...p, active: e.target.checked } : p
+                                                                                        ),
+                                                                                    });
+                                                                                }}
+                                                                                className="accent-brand-red"
+                                                                            />
+                                                                            Satışta
+                                                                        </label>
+                                                                        <label className={`inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer px-2 py-0.5 rounded-full border ${prod.featured ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-gray-500 border-gray-200'}`}>
+                                                                            <input
+                                                                                type="checkbox"
+                                                                                checked={Boolean(prod.featured)}
+                                                                                onChange={(e) => {
+                                                                                    setAppMenuDraft({
+                                                                                        ...appMenuDraft,
+                                                                                        products: appMenuDraft.products.map((p: any) =>
+                                                                                            p.id === prod.id ? { ...p, featured: e.target.checked } : p
+                                                                                        ),
+                                                                                    });
+                                                                                }}
+                                                                                className="accent-amber-500"
+                                                                            />
+                                                                            <i className={`fa-solid fa-star text-[10px] ${prod.featured ? 'text-amber-500' : 'text-gray-400'}`}></i>
+                                                                            Çok Sevilen
+                                                                        </label>
+                                                                    </div>
                                                                 </div>
                                                                 <div className="flex items-center gap-2 shrink-0">
                                                                     <input

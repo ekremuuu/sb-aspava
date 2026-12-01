@@ -1,32 +1,51 @@
         // --- 1. MENÜ VERİLERİ VE KATEGORİ MODAL MANTIĞI ---
-        let menuData = {};
+        let menuData = null;
+        let menuFetchPromise = null;
 
-        // Sayfa yüklendiğinde admin panelindeki güncel menüyü çek
-        fetch('/api/menu?t=' + Date.now())
-            .then(res => res.json())
-            .then(data => {
-                if (data && Object.keys(data).length > 0) {
-                    menuData = data;
-                }
-            })
-            .catch(err => {
-                console.error("Menü yüklenirken hata oluştu:", err);
-            });
+        // CDN önbelleğinden (s-maxage=60) faydalan ve menü sadece kategori açıldığında indirilsin.
+        function loadMenuData() {
+            if (menuData) return Promise.resolve(menuData);
+            if (!menuFetchPromise) {
+                menuFetchPromise = fetch('/api/menu')
+                    .then(res => (res.ok ? res.json() : {}))
+                    .then(data => {
+                        if (data && Object.keys(data).length > 0) {
+                            menuData = data;
+                        }
+                        return menuData || {};
+                    })
+                    .catch(err => {
+                        console.error("Menü yüklenirken hata oluştu:", err);
+                        menuFetchPromise = null;
+                        return {};
+                    });
+            }
+            return menuFetchPromise;
+        }
 
-        function openCategory(categoryId) {
-            const data = menuData[categoryId];
-            if(!data) return;
+        async function openCategory(categoryId) {
+            const contentDiv = document.getElementById('menuModalContent');
+            if (!menuData) {
+                document.getElementById('menuModalTitle').innerText = 'Menü Yükleniyor…';
+                contentDiv.innerHTML = '<div class="py-10 text-center text-gray-500 text-sm font-bold"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i>Lezzetler hazırlanıyor…</div>';
+                openModal('menuModal');
+            }
+            const loaded = await loadMenuData();
+            const data = loaded[categoryId];
+            if (!data) {
+                contentDiv.innerHTML = '<div class="py-10 text-center text-gray-500 text-sm">Kategori içeriği yüklenemedi.</div>';
+                return;
+            }
 
             document.getElementById('menuModalTitle').innerText = data.title;
             
-            const contentDiv = document.getElementById('menuModalContent');
             let html = '<div class="space-y-5">';
             
             data.items.forEach(item => {
                 if (item.isHidden) return;
                 
                 const descHtml = item.desc ? `<p class="text-sm text-gray-700 font-medium mt-1 line-clamp-2" style="text-shadow: 0 1px 2px rgba(255,255,255,0.9)">${item.desc}</p>` : '';
-                const imgHtml = item.image ? `<div class="absolute right-0 top-0 bottom-0 w-3/4 sm:w-1/2 z-0 pointer-events-none" style="-webkit-mask-image: linear-gradient(to right, transparent, black 70%); mask-image: linear-gradient(to right, transparent, black 70%)"><img src="${item.image}" alt="${item.name}" class="w-full h-full object-cover opacity-30 mix-blend-multiply" loading="lazy"></div>` : '';
+                const imgHtml = item.image ? `<div class="absolute right-0 top-0 bottom-0 w-3/4 sm:w-1/2 z-0 pointer-events-none" style="-webkit-mask-image: linear-gradient(to right, transparent, black 70%); mask-image: linear-gradient(to right, transparent, black 70%)"><img src="${item.image}" alt="${item.name}" class="w-full h-full object-cover opacity-30 mix-blend-multiply" loading="lazy" decoding="async"></div>` : '';
                 
                 html += `
                     <div class="relative overflow-hidden flex justify-start items-center border-b border-gray-100 pb-4 mb-4 last:border-0 last:pb-0 last:mb-0 hover:bg-gray-50 p-3 rounded-xl transition-colors">

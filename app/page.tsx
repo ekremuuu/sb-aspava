@@ -55,7 +55,7 @@ export default async function Page() {
                       <i class="fa-solid fa-utensils text-xl sm:text-4xl opacity-50"></i>
                       <span class="font-bold text-[9px] sm:text-xs tracking-widest uppercase opacity-70 text-amber-400">Gizli Lezzet</span>
                   </div>
-                  ${item.image ? `<img src="${item.image}" alt="${item.name}" class="relative z-10 w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" onerror="this.style.display='none'">` : ''}
+                  ${item.image ? `<img src="${item.image}" alt="${item.name}" loading="lazy" decoding="async" class="relative z-10 w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" onerror="this.style.display='none'">` : ''}
                   <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent z-10"></div>
                   ${item.count > 0 ? `<div class="absolute z-20 top-2 right-2 sm:top-4 sm:right-4 bg-white/90 backdrop-blur-md text-brand-red border border-red-100 text-[9px] sm:text-[10px] font-black px-2 py-1 sm:px-3 sm:py-1.5 rounded-full shadow-md flex items-center gap-1 sm:gap-1.5"><i class="fa-solid fa-crown text-brand-gold"></i> #${index + 1}</div>` : ''}
               </div>

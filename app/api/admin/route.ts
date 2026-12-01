@@ -67,10 +67,6 @@ export async function POST(request: Request) {
             if (!db.tables[i.toString()]) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
         }
 
-        // orderLog erişimi masalar kaydedildikten SONRA yapılır (yazma penceresini kısaltmak için).
-        let logEdit: { orderId: string; items: any } | null = null;
-        let logAppend: any | null = null;
-
         if (action === 'open_table' && tableId) {
             if (db.tables[tableId] && !db.tables[tableId].sessionId) {
                 db.tables[tableId].sessionId = 'panel_' + Math.random().toString(36).substring(2, 9);
@@ -143,8 +139,6 @@ export async function POST(request: Request) {
                 if (to) {
                     to.items = items;
                     db.tables[tableId].lastActivity = Date.now();
-                    // Log güncellemesi masalar kaydedildikten SONRA yapılır (aşağıda).
-                    logEdit = { orderId, items };
                 }
             }
         } else if (action === 'add_to_table' && tableId && items) {
@@ -165,9 +159,6 @@ export async function POST(request: Request) {
                     });
                     
                     db.tables[tableId].lastActivity = now;
-                    
-                    // Log güncellemesi masalar kaydedildikten SONRA yapılır (aşağıda).
-                    logEdit = { orderId: lastOrder.id, items: lastOrder.items };
                 } else {
                     // Yeni sipariş oluştur
                     if (typeof db.orderCounter !== 'number') db.orderCounter = 0;
@@ -183,8 +174,6 @@ export async function POST(request: Request) {
                     };
                     db.tables[tableId].orders.push(newOrder);
                     db.tables[tableId].lastActivity = now;
-                    // Log'a eklenecek kayıt (masalar kaydedildikten sonra).
-                    logAppend = { id: newOrder.id, tableId: newOrder.tableId, items: newOrder.items, timestamp: newOrder.timestamp };
                 }
 
                 // Popüler ürün istatistiklerini (küçük hash) güncelle
@@ -215,24 +204,8 @@ export async function POST(request: Request) {
 
         await redis.set('aspava:tables', db);
 
-        // Masalar artık güvende. orderLog güncellemelerini şimdi yap.
-        if (logEdit || logAppend) {
-            try {
-                const rawLog: any = await redis.get('aspava:orderLog');
-                const orderLog: any[] = Array.isArray(rawLog) ? rawLog : [];
-                if (logEdit) {
-                    const entry = orderLog.find(e => e.id === logEdit!.orderId);
-                    if (entry) entry.items = logEdit.items;
-                }
-                if (logAppend) {
-                    orderLog.push(logAppend);
-                }
-                const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
-                const cleanedLog = orderLog.filter((e: any) => new Date(e.timestamp).getTime() > ninetyDaysAgo);
-                await redis.set('aspava:orderLog', cleanedLog);
-            } catch {}
-        }
-
+        // Popüler istatistikler yukarıda `aspava:stats:v1` ile artımlı güncellendiğinden
+        // büyük `aspava:orderLog` dizisini okuyup tekrar yazmıyoruz (Redis bandwidth tasarrufu).
         // Sadece ayarlar değiştiyse masa verisi değişmedi; aksi halde QR istemcilerini de uyar.
         if (action === 'update_settings') {
             await bumpAdminRevision();

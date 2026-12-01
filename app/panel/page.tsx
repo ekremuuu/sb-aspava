@@ -156,8 +156,9 @@ export default function Panel() {
     const appTokenRef = useRef<string>('');
     const appOrdersRef = useRef<any[]>([]);
     const appOrdersLoadedOnceRef = useRef(false);
-    /** Uygulama siparişleri için son bilinen sunucu revizyonu (koşullu istek). */
+    /** Uygulama siparişleri ve menüsü için son bilinen sunucu revizyonu/ETag (koşullu istek). */
     const appOrdersRevRef = useRef<string>('');
+    const appMenuEtagRef = useRef<string>('');
     const audioEnabledRef = useRef(true);
     const volumeRef = useRef(1);
     const alarmSoundRef = useRef<string>('/order-alarm.wav');
@@ -505,7 +506,7 @@ export default function Panel() {
     };
 
     const fetchMenu = () => {
-        fetch('/api/menu')
+        fetch('/api/menu', { cache: 'no-store' })
             .then(res => {
                 if (!res.ok) return;
                 return res.json();
@@ -606,7 +607,7 @@ export default function Panel() {
         if (!rev) setAppOrdersLoading(true);
         try {
             const url = DIRECT_APP_API
-                ? `${DIRECT_APP_API}/api/admin/orders?limit=200${rev ? `&rev=${encodeURIComponent(rev)}` : ''}`
+                ? `${DIRECT_APP_API}/api/admin/orders?limit=120${rev ? `&rev=${encodeURIComponent(rev)}` : ''}`
                 : `/api/app-orders${rev ? `?rev=${encodeURIComponent(rev)}` : ''}`;
             const res = await fetch(url, {
                 cache: 'no-store',
@@ -776,16 +777,25 @@ export default function Panel() {
             let settings: any = null;
             let system: any = null;
             if (DIRECT_APP_API) {
+                const menuHeaders = {
+                    ...directHeaders(false),
+                    ...(appMenuEtagRef.current ? { 'If-None-Match': appMenuEtagRef.current } : {}),
+                };
                 const [menuRes, settingsRes] = await Promise.all([
-                    fetch(`${DIRECT_APP_API}/api/admin/menu`, { cache: 'no-store', headers: directHeaders(false) }),
+                    fetch(`${DIRECT_APP_API}/api/admin/menu`, { cache: 'no-store', headers: menuHeaders }),
                     fetch(`${DIRECT_APP_API}/api/admin/settings`, { cache: 'no-store', headers: directHeaders(false) }),
                 ]);
                 if (menuRes.status === 401 || settingsRes.status === 401) {
                     handleDirectUnauthorized();
                     return;
                 }
-                if (!menuRes.ok || !settingsRes.ok) return;
-                const [menuJson, settingsJson] = await Promise.all([menuRes.json(), settingsRes.json()]);
+                if ((menuRes.status !== 304 && !menuRes.ok) || !settingsRes.ok) return;
+                const nextEtag = menuRes.headers.get('etag');
+                if (nextEtag) appMenuEtagRef.current = nextEtag;
+                const [menuJson, settingsJson] = await Promise.all([
+                    menuRes.status === 304 ? Promise.resolve(null) : menuRes.json(),
+                    settingsRes.json(),
+                ]);
                 menu = menuJson;
                 settings = settingsJson?.settings;
                 system = settingsJson?.system;
@@ -1608,13 +1618,67 @@ export default function Panel() {
         setMenuData(newData);
     };
     
+    const compressImageForUpload = async (file: File): Promise<File | Blob> => {
+        if (
+            typeof window === 'undefined' ||
+            typeof document === 'undefined' ||
+            file.size < 90 * 1024 ||
+            file.type === 'image/gif' ||
+            file.type === 'image/svg+xml'
+        ) {
+            return file;
+        }
+        try {
+            const bitmapUrl = URL.createObjectURL(file);
+            try {
+                const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+                    const el = new Image();
+                    el.onload = () => resolve(el);
+                    el.onerror = reject;
+                    el.src = bitmapUrl;
+                });
+                const maxEdge = 960;
+                const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || maxEdge, img.naturalHeight || maxEdge));
+                const targetW = Math.max(1, Math.round((img.naturalWidth || maxEdge) * scale));
+                const targetH = Math.max(1, Math.round((img.naturalHeight || maxEdge) * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = targetW;
+                canvas.height = targetH;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return file;
+                ctx.drawImage(img, 0, 0, targetW, targetH);
+
+                const tryEncode = (mime: string, q: number) =>
+                    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, q));
+
+                const webpBlob = await tryEncode('image/webp', 0.82);
+                const jpegBlob = !webpBlob || webpBlob.size >= file.size ? await tryEncode('image/jpeg', 0.82) : null;
+                const best =
+                    webpBlob && webpBlob.size < file.size
+                        ? webpBlob
+                        : jpegBlob && jpegBlob.size < file.size
+                          ? jpegBlob
+                          : null;
+                if (!best) return file;
+                const ext = best.type === 'image/webp' ? 'webp' : 'jpg';
+                const baseName = file.name.replace(/\.[^.]+$/, '') || 'menu-image';
+                return new File([best], `${baseName}.${ext}`, { type: best.type });
+            } finally {
+                URL.revokeObjectURL(bitmapUrl);
+            }
+        } catch {
+            return file;
+        }
+    };
+
     const uploadImageToImgbb = async (uploadKey: string, file: File): Promise<string | null> => {
         if (!file) return null;
         setUploadingImage(uploadKey);
 
         try {
+            const optimized = await compressImageForUpload(file);
             const formData = new FormData();
-            formData.append('image', file);
+            formData.append('image', optimized);
 
             const res = await fetch('https://api.imgbb.com/1/upload?key=934ed831ffbaef0dc38e4bea721370fb', {
                 method: 'POST',
@@ -2803,7 +2867,7 @@ export default function Panel() {
                                                     <div className="flex gap-2 items-center mb-2 mt-1">
                                                         {item.image ? (
                                                             <div className="relative group/img flex-shrink-0">
-                                                                <img src={item.image} alt={item.name} className="w-14 h-14 object-cover rounded-lg border border-gray-200 shadow-sm" />
+                                                                <img src={item.image} alt={item.name} loading="lazy" decoding="async" className="w-14 h-14 object-cover rounded-lg border border-gray-200 shadow-sm" />
                                                                 <button 
                                                                     onClick={() => handleRemoveImage(categoryKey, index)}
                                                                     className="absolute -top-2 -right-2 bg-red-500 text-white w-5 h-5 rounded-full opacity-90 sm:opacity-0 sm:group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-[10px] shadow-sm hover:bg-red-600"
@@ -3744,6 +3808,8 @@ export default function Panel() {
                                                                             key={camp.image}
                                                                             src={camp.image}
                                                                             alt={camp.title || 'Kampanya görseli'}
+                                                                            loading="lazy"
+                                                                            decoding="async"
                                                                             onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                                                             className="w-8 h-8 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-100"
                                                                         />
@@ -4002,6 +4068,8 @@ export default function Panel() {
                                                                 <img
                                                                     src={cat.image}
                                                                     alt={cat.name}
+                                                                    loading="lazy"
+                                                                    decoding="async"
                                                                     onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                                                     className="w-10 h-10 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-100"
                                                                 />
@@ -4118,6 +4186,8 @@ export default function Panel() {
                                                                                 <img
                                                                                     src={prod.image || '/images/adana.jpg'}
                                                                                     alt={prod.name}
+                                                                                    loading="lazy"
+                                                                                    decoding="async"
                                                                                     onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                                                                     className="w-12 h-12 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-100"
                                                                                 />
@@ -5038,7 +5108,7 @@ export default function Panel() {
                                                                         title={sc.name}
                                                                     >
                                                                         {sc.image ? (
-                                                                            <img src={sc.image} alt={sc.name} className="w-full h-full object-cover" />
+                                                                            <img src={sc.image} alt={sc.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                                                         ) : (
                                                                             <span className="text-[10px] font-bold text-gray-700 leading-tight text-center px-1 line-clamp-3">{sc.name}</span>
                                                                         )}

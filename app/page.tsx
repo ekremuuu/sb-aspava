@@ -546,6 +546,14 @@ export default async function Page() {
                     <iframe src="https://maps.google.com/maps?q=Sb+Aspava,+Dodurga,+Odaba%C5%9F%C4%B1+Cd.+No:13,+06810+%C3%87ankaya/Ankara&t=&z=16&ie=UTF8&iwloc=&output=embed" width="100%" height="100%" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
                 </div>
             </div>
+
+            <div class="mt-8 sm:mt-12 pt-5 border-t border-stone-200/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-500">
+                <span>&copy; 2026 SB Aspava &bull; Türkkonut / Çankaya, Ankara</span>
+                <div class="flex items-center gap-4">
+                    <a href="/kvkk" class="font-bold text-gray-700 hover:text-brand-red underline">KVKK Aydınlatma Metni &amp; Gizlilik</a>
+                    <a href="/qr" class="font-bold text-gray-700 hover:text-brand-red underline">QR Menü</a>
+                </div>
+            </div>
         </div>
     </section>
 

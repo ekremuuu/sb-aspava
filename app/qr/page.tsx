@@ -77,8 +77,9 @@ export default function QRMenu() {
                 if (data.isOwner) {
                     // Masayı ilk açan kişi
                     setIsReadOnly(false);
-                    // Set cookie for 12 hours
-                    document.cookie = `aspava_session=${data.joinedSessionId}; max-age=${12 * 60 * 60}; path=/`;
+                    // Zorunlu masa oturum çerezini SameSite=Lax (+ HTTPS ise Secure) ile sakla
+                    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+                    document.cookie = `aspava_session=${data.joinedSessionId}; max-age=${12 * 60 * 60}; path=/; SameSite=Lax${isHttps ? '; Secure' : ''}`;
                     setSessionId(data.joinedSessionId);
                     
                     // Update URL to /qr?s=joinedSessionId (Masa querysini kaldırıyoruz)
@@ -618,6 +619,15 @@ export default function QRMenu() {
                     );
                 })}
             </main>
+
+            <footer className="max-w-3xl mx-auto px-4 pt-2 pb-10 text-center text-[11px] text-gray-500">
+                <p>
+                    Masa siparişi için yalnızca oturum çerezi kullanılır;{' '}
+                    <a href="/kvkk" className="font-bold text-gray-700 hover:text-brand-red underline">
+                        KVKK Aydınlatma Metni &amp; Gizlilik
+                    </a>
+                </p>
+            </footer>
 
             {/* Floating Cart Button */}
             {cartCount > 0 && !cartOpen && !isReadOnly && (

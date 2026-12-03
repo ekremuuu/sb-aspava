@@ -1,5 +1,6 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
+import { checkLoginRate, clientIp } from '@/lib/panelAuth';
 import { redis, REDIS_READONLY } from '@/lib/redis';
 import { bumpFeedbackRevisions } from '@/lib/revision';
 
@@ -8,10 +9,27 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: true, message: 'Salt okunur mod.' }, { status: 503 });
     }
     try {
-        const { rating, comment, tableId } = await request.json();
-        if (!rating || typeof rating !== 'number' || rating < 1 || rating > 5) {
+        const ip = clientIp(request);
+        const limit = checkLoginRate(`fb:${ip}`, 10, 15 * 60_000);
+        if (!limit.ok) {
+            return NextResponse.json(
+                { error: 'Çok fazla değerlendirme gönderildi. Lütfen biraz bekleyin.' },
+                { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } },
+            );
+        }
+
+        const body = await request.json();
+        const rating = Number(body?.rating);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
             return NextResponse.json({ error: 'Geçerli bir puan gerekli (1-5)' }, { status: 400 });
         }
+
+        const comment = typeof body?.comment === 'string'
+            ? body.comment.replace(/\s+/g, ' ').trim().slice(0, 300)
+            : '';
+        const tableId = typeof body?.tableId === 'string' || typeof body?.tableId === 'number'
+            ? String(body.tableId).replace(/\s+/g, ' ').trim().slice(0, 20) || 'Bilinmiyor'
+            : 'Bilinmiyor';
 
         const rawLog: any = await redis.get('aspava:feedbacks');
         const feedbacks: any[] = Array.isArray(rawLog) ? rawLog : [];
@@ -19,7 +37,7 @@ export async function POST(request: Request) {
         feedbacks.unshift({
             rating,
             comment,
-            tableId: tableId || 'Bilinmiyor',
+            tableId,
             timestamp: new Date().toISOString()
         });
 

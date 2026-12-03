@@ -5,17 +5,13 @@ import { cookies } from 'next/headers';
 import {
   SESSION_COOKIE,
   checkLoginRate,
+  clientIp,
   createSessionToken,
   isValidSessionToken,
   resetLoginRate,
+  safeEqual,
   sessionCookieOptions,
 } from '@/lib/panelAuth';
-
-function clientIp(request: Request): string {
-    const forwarded = request.headers.get('x-forwarded-for');
-    if (forwarded) return forwarded.split(',')[0].trim();
-    return request.headers.get('x-real-ip') || 'unknown';
-}
 
 export async function POST(request: Request) {
     try {
@@ -31,7 +27,7 @@ export async function POST(request: Request) {
         const { password } = await request.json();
         const correctPassword = process.env.PANEL_PASSWORD || '123456';
 
-        if (typeof password === 'string' && password === correctPassword) {
+        if (typeof password === 'string' && (await safeEqual(password, correctPassword))) {
             resetLoginRate(ip);
             const cookieStore = await cookies();
             const token = await createSessionToken();

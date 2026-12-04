@@ -551,7 +551,6 @@ export default async function Page() {
                 <span>&copy; 2026 SB Aspava &bull; Türkkonut / Çankaya, Ankara</span>
                 <div class="flex items-center gap-4">
                     <a href="/kvkk" class="font-bold text-gray-700 hover:text-brand-red underline">KVKK Aydınlatma Metni &amp; Gizlilik</a>
-                    <a href="/qr" class="font-bold text-gray-700 hover:text-brand-red underline">QR Menü</a>
                 </div>
             </div>
         </div>

@@ -1,11 +1,14 @@
-﻿import { redis } from '@/lib/redis';
+import { publicMenu } from '@/lib/menuView';
+
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!));
+import { redis } from '@/lib/redis';
 
 export const runtime = 'edge';
 export default async function Page() {
-  let menuData = await redis.get('aspava:menu') as Record<string, any>;
-  if (!menuData) menuData = {};
-
-  const rawStats = await redis.hgetall<Record<string, number | string>>('aspava:stats:v1');
+  const [rawMenu, rawStats] = await Promise.all([
+    redis.get<Record<string, any>>('aspava:menu'), redis.hgetall<Record<string, number | string>>('aspava:stats:v1'),
+  ]);
+  const menuData = publicMenu(rawMenu);
   const stats = rawStats || {};
   const itemCounts: Record<string, { name: string; desc: string; count: number; category: string; image: string }> = {};
 
@@ -55,12 +58,12 @@ export default async function Page() {
                       <i class="fa-solid fa-utensils text-xl sm:text-4xl opacity-50"></i>
                       <span class="font-bold text-[9px] sm:text-xs tracking-widest uppercase opacity-70 text-amber-400">Gizli Lezzet</span>
                   </div>
-                  ${item.image ? `<img src="${item.image}" alt="${item.name}" loading="lazy" decoding="async" class="relative z-10 w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" onerror="this.style.display='none'">` : ''}
+                  ${item.image ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" class="relative z-10 w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700" onerror="this.style.display='none'">` : ''}
                   <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent z-10"></div>
                   ${item.count > 0 ? `<div class="absolute z-20 top-2 right-2 sm:top-4 sm:right-4 bg-white/90 backdrop-blur-md text-brand-red border border-red-100 text-[9px] sm:text-[10px] font-black px-2 py-1 sm:px-3 sm:py-1.5 rounded-full shadow-md flex items-center gap-1 sm:gap-1.5"><i class="fa-solid fa-crown text-brand-gold"></i> #${index + 1}</div>` : ''}
               </div>
               <div class="p-4 sm:p-6 flex-1 flex flex-col items-center justify-center bg-white relative z-20">
-                  <h4 class="text-sm sm:text-xl font-black text-gray-900 text-center group-hover:text-brand-red transition-colors leading-tight mb-2 sm:mb-3">${item.name}</h4>
+                  <h4 class="text-sm sm:text-xl font-black text-gray-900 text-center group-hover:text-brand-red transition-colors leading-tight mb-2 sm:mb-3">${escapeHtml(item.name)}</h4>
                   <div class="flex items-center justify-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-bold text-amber-600 uppercase tracking-widest group-hover:text-brand-red transition-colors">
                       Sipariş <i class="fa-solid fa-arrow-right-long group-hover:translate-x-1 transition-transform"></i>
                   </div>
@@ -92,11 +95,11 @@ export default async function Page() {
 
           const style = categoryStyles[styleIndex % categoryStyles.length];
           categoriesHtml += `
-          <div onclick="openCategory('${key}')" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center">
+          <div data-category="${escapeHtml(key)}" onclick="openCategory(this.dataset.category)" class="lokanta-card p-5 sm:p-8 cursor-pointer fade-in group flex flex-col items-center text-center">
               <div class="w-14 h-14 sm:w-16 sm:h-16 ${style.bg} border-2 border-brand-red text-white rounded-full flex items-center justify-center text-2xl sm:text-3xl mb-3 sm:mb-4 transform ${style.rot} transition-transform shadow-[2px_2px_0_0_#b91c1c]">
                   <i class="fa-solid ${style.icon}"></i>
               </div>
-              <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">${category.title}</h4>
+              <h4 class="text-sm sm:text-xl font-black text-gray-900 leading-tight">${escapeHtml(category.title)}</h4>
           </div>
           `;
           styleIndex++;
@@ -456,16 +459,13 @@ export default async function Page() {
                 </div>
             </div>
 
-            <div id="reviews-container" class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-            </div>
+
             
             <div class="mt-6 sm:mt-10 flex flex-wrap justify-center gap-3 sm:gap-4 fade-in">
                 <a href="https://maps.app.goo.gl/YzQv6fKe3im39z9A9" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 bg-blue-50 text-blue-600 px-4 py-2 sm:px-6 sm:py-3 rounded-full font-bold hover:bg-blue-100 transition-colors border border-blue-200 text-xs sm:text-base">
                     <i class="fa-brands fa-google"></i> Google'da Değerlendirin
                 </a>
-                <button onclick="renderRandomReviews()" aria-label="Yorumları Karıştır" title="Yorumları Karıştır" class="flex items-center justify-center bg-gray-50 text-gray-700 w-[38px] h-[38px] sm:w-[46px] sm:h-[46px] rounded-full hover:bg-gray-100 transition-all border border-gray-200 shadow-sm active:scale-95 group">
-                    <i class="fa-solid fa-arrows-rotate text-sm sm:text-base group-hover:rotate-180 transition-transform duration-500"></i>
-                </button>
+
             </div>
         </div>
     </section>
@@ -543,7 +543,7 @@ export default async function Page() {
 
                 <!-- Sağ: Harita -->
                 <div class="h-52 sm:h-80 md:h-full sm:min-h-[400px] rounded-2xl sm:rounded-3xl overflow-hidden border-2 sm:border-4 border-brand-red shadow-[4px_4px_0_0_#f59e0b] sm:shadow-[8px_8px_0_0_#f59e0b] fade-in delay-200">
-                    <iframe src="https://maps.google.com/maps?q=Sb+Aspava,+Dodurga,+Odaba%C5%9F%C4%B1+Cd.+No:13,+06810+%C3%87ankaya/Ankara&t=&z=16&ie=UTF8&iwloc=&output=embed" width="100%" height="100%" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+                    <a class="flex h-full items-center justify-center font-bold text-brand-red" href="https://maps.app.goo.gl/YzQv6fKe3im39z9A9" target="_blank" rel="noopener noreferrer">Şubeyi haritada aç ↗</a>
                 </div>
             </div>
 

@@ -1,7 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
-import { redis } from '@/lib/redis';
+import { redis, REDIS_READONLY } from '@/lib/redis';
 import { ADMIN_REV_KEY, TABLES_REV_KEY, FEEDBACKS_REV_KEY } from '@/lib/revision';
 
 /**
@@ -14,6 +14,7 @@ import { ADMIN_REV_KEY, TABLES_REV_KEY, FEEDBACKS_REV_KEY } from '@/lib/revision
 export async function POST() {
     if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    if (REDIS_READONLY) return NextResponse.json({ error: 'Salt okunur mod.' }, { status: 503 });
     try {
         const created: string[] = [];
 

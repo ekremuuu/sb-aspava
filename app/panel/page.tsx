@@ -1,5 +1,6 @@
 'use client';
 
+import { menuImage } from '@/lib/menuView';
 import { useState, useEffect, useRef } from 'react';
 import Pusher from 'pusher-js';
 
@@ -206,12 +207,6 @@ export default function Panel() {
     const [businessName, setBusinessName] = useState<string>('SB Aspava');
     const qzRef = useRef<any>(null);
 
-    // Web Serial API states
-    const [serialStatus, setSerialStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected');
-    const [serialErrorMsg, setSerialErrorMsg] = useState<string>('');
-    const [serialBaudRate, setSerialBaudRate] = useState<number>(9600);
-    const [printMethod, setPrintMethod] = useState<'serial' | 'qz'>('serial');
-    const serialPortRef = useRef<any>(null);
 
     const getNotificationAudioEl = (): HTMLAudioElement | null => {
         if (typeof window === 'undefined') return null;
@@ -506,7 +501,7 @@ export default function Panel() {
     };
 
     const fetchMenu = () => {
-        fetch('/api/menu', { cache: 'no-store' })
+        fetch('/api/menu?view=panel', { cache: 'no-store' })
             .then(res => {
                 if (!res.ok) return;
                 return res.json();
@@ -1228,43 +1223,17 @@ export default function Panel() {
 
     // QZ Tray: Load script and auto-connect
     useEffect(() => {
-        if (typeof window === 'undefined') return;
+        if (!isAuthenticated || typeof window === 'undefined') return;
         const savedPrinter = localStorage.getItem('qz_printer');
         const savedBusiness = localStorage.getItem('qz_business');
-        const savedMethod = localStorage.getItem('preferred_print_method') as 'serial' | 'qz';
         if (savedPrinter) setSelectedPrinter(savedPrinter);
         if (savedBusiness) setBusinessName(savedBusiness);
-        if (savedMethod) setPrintMethod(savedMethod);
-
-        if ('serial' in navigator) {
-            (navigator as any).serial.getPorts().then(async (ports: any[]) => {
-                if (ports && ports.length > 0) {
-                    try {
-                        const port = ports[0];
-                        if (!port.readable && !port.writable) {
-                            await port.open({ baudRate: 9600 });
-                        }
-                        serialPortRef.current = port;
-                        setSerialStatus('connected');
-                        port.addEventListener('disconnect', () => {
-                            serialPortRef.current = null;
-                            setSerialStatus('disconnected');
-                        });
-                    } catch (err) {
-                        console.warn('Otomatik Web Serial bağlantı hatası:', err);
-                    }
-                }
-            }).catch(() => {});
-        }
-
         const setupQZSecurity = (qz: any) => {
             if (!qz || !qz.security) return;
             try {
                 qz.security.setCertificatePromise((resolve: any, reject: any) => {
                     fetch('/api/qz/cert', { cache: 'no-store' })
-                        .then(res => res.text())
-                        .then(resolve)
-                        .catch(() => resolve());
+                        .then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
                 qz.security.setSignatureAlgorithm('SHA512');
                 qz.security.setSignaturePromise((toSign: any) => {
@@ -1274,9 +1243,7 @@ export default function Panel() {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ request: toSign })
                         })
-                            .then(res => res.text())
-                            .then(resolve)
-                            .catch(() => resolve());
+                            .then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                     };
                 });
             } catch (e) {}
@@ -1299,12 +1266,9 @@ export default function Panel() {
         };
 
         if (!(window as any).qz) {
-            // QZ Tray yalnızca gerektiğinde yüklenir: varsayılan yöntem seri
-            // yazıcıdır. Her panel açılışında CDN'den betik indirmek ve
-            // başarısız WebSocket bağlantıları denemek kaynak israfıdır.
-            if (savedMethod !== 'qz') return;
+            if (!savedPrinter) return;
             const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js';
+            script.src = '/vendor/qz-tray.js';
             script.onload = () => { attemptConnect((window as any).qz); };
             document.head.appendChild(script);
         } else {
@@ -1334,18 +1298,18 @@ export default function Panel() {
             }
         }, 4000);
         return () => clearInterval(interval);
-    }, []);
+    }, [isAuthenticated]);
 
     const fetchPrinters = async (qz: any) => {
         try {
             setQzErrorMsg('');
             if (qz && qz.security) {
                 qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => res.text()).then(resolve).catch(() => resolve());
+                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
                 qz.security.setSignatureAlgorithm('SHA512');
                 qz.security.setSignaturePromise((toSign: any) => (resolve: any, reject: any) => {
-                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => res.text()).then(resolve).catch(() => resolve());
+                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
             }
             const result = await qz.printers.find();
@@ -1372,7 +1336,7 @@ export default function Panel() {
         const script = existing ?? document.createElement('script');
         if (!existing) {
             script.id = 'qz-tray-script';
-            script.src = 'https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js';
+            script.src = '/vendor/qz-tray.js';
             document.head.appendChild(script);
         }
         script.addEventListener('load', () => resolve((window as any).qz));
@@ -1397,11 +1361,11 @@ export default function Panel() {
         try {
             if (qz && qz.security) {
                 qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => res.text()).then(resolve).catch(() => resolve());
+                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
                 qz.security.setSignatureAlgorithm('SHA512');
                 qz.security.setSignaturePromise((toSign: any) => (resolve: any, reject: any) => {
-                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => res.text()).then(resolve).catch(() => resolve());
+                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
             }
             await qz.websocket.connect({ retries: 1, delay: 0.5 });
@@ -1446,37 +1410,11 @@ export default function Panel() {
             };
             loadInitial();
             
-            // Pusher WebSocket Entegrasyonu
-            const pusher = new Pusher('3e97c3f16351fdefca9e', {
-                cluster: 'eu'
-            });
-
-            const channel = pusher.subscribe('admin-channel');
-            channel.bind('new-order', async function(data: any) {
-                // Yeni siparişte tam veri çek (nadir olduğu için kabul edilebilir).
-                let db = await fetchAdminData(true);
-                // Eşzamanlı bir poll yüzünden fetch atlandıysa kısa bekleyip tekrar dene.
-                if (!db) {
-                    await new Promise(r => setTimeout(r, 600));
-                    db = await fetchAdminData(true);
-                }
-                // Canlı sunucu main branch'ta kaldıysa siparişler bekleyende kalır;
-                // autoApprove açıksa front-end'den onayla.
-                const autoApprove = (db?.settings ?? settingsRef.current)?.autoApprove;
-                if (autoApprove && data?.orderId) {
-                    await fetch('/api/admin', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ action: 'approve_order', orderId: data.orderId })
-                    });
-                    await fetchAdminData(true);
-                }
-            });
-
-            // 'refresh-admin' kanalini dinleyip listeyi guncelle (debounce'lu)
-            channel.bind('refresh-admin', function() {
-                scheduleAdminRefresh();
-            });
+            const pusherKey = process.env.NEXT_PUBLIC_PUSHER_KEY;
+            const pusher = pusherKey ? new Pusher(pusherKey, {
+                cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER || 'eu',
+            }) : null;
+            pusher?.subscribe('admin-channel').bind('refresh-admin', scheduleAdminRefresh);
 
             // Check saved theme
             if (localStorage.getItem('theme') === 'dark') {
@@ -1534,7 +1472,7 @@ export default function Panel() {
                 document.removeEventListener('visibilitychange', onVisibilityChange);
                 window.removeEventListener('focus', onVisibilityChange);
                 if (adminDebounceRef.current) clearTimeout(adminDebounceRef.current);
-                pusher.unsubscribe('admin-channel');
+                pusher?.disconnect();
             };
         }
     }, [isAuthenticated]);
@@ -1618,90 +1556,41 @@ export default function Panel() {
         setMenuData(newData);
     };
     
-    const compressImageForUpload = async (file: File): Promise<File | Blob> => {
-        if (
-            typeof window === 'undefined' ||
-            typeof document === 'undefined' ||
-            file.size < 90 * 1024 ||
-            file.type === 'image/gif' ||
-            file.type === 'image/svg+xml'
-        ) {
-            return file;
-        }
-        try {
-            const bitmapUrl = URL.createObjectURL(file);
-            try {
-                const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-                    const el = new Image();
-                    el.onload = () => resolve(el);
-                    el.onerror = reject;
-                    el.src = bitmapUrl;
-                });
-                const maxEdge = 960;
-                const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || maxEdge, img.naturalHeight || maxEdge));
-                const targetW = Math.max(1, Math.round((img.naturalWidth || maxEdge) * scale));
-                const targetH = Math.max(1, Math.round((img.naturalHeight || maxEdge) * scale));
-                const canvas = document.createElement('canvas');
-                canvas.width = targetW;
-                canvas.height = targetH;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) return file;
-                ctx.drawImage(img, 0, 0, targetW, targetH);
-
-                const tryEncode = (mime: string, q: number) =>
-                    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, q));
-
-                const webpBlob = await tryEncode('image/webp', 0.82);
-                const jpegBlob = !webpBlob || webpBlob.size >= file.size ? await tryEncode('image/jpeg', 0.82) : null;
-                const best =
-                    webpBlob && webpBlob.size < file.size
-                        ? webpBlob
-                        : jpegBlob && jpegBlob.size < file.size
-                          ? jpegBlob
-                          : null;
-                if (!best) return file;
-                const ext = best.type === 'image/webp' ? 'webp' : 'jpg';
-                const baseName = file.name.replace(/\.[^.]+$/, '') || 'menu-image';
-                return new File([best], `${baseName}.${ext}`, { type: best.type });
-            } finally {
-                URL.revokeObjectURL(bitmapUrl);
-            }
-        } catch {
-            return file;
-        }
-    };
-
-    const uploadImageToImgbb = async (uploadKey: string, file: File): Promise<string | null> => {
-        if (!file) return null;
-        setUploadingImage(uploadKey);
-
-        try {
-            const optimized = await compressImageForUpload(file);
-            const formData = new FormData();
-            formData.append('image', optimized);
-
-            const res = await fetch('https://api.imgbb.com/1/upload?key=934ed831ffbaef0dc38e4bea721370fb', {
-                method: 'POST',
-                body: formData
-            });
-            const data = await res.json();
-
-            if (data.success && data.data?.url) {
-                return data.data.url as string;
-            }
-            alert('Fotoğraf yüklenemedi: ' + (data.error?.message || 'Bilinmeyen hata'));
+    const prepareMenuPhoto = async (uploadKey: string, file: File): Promise<string | null> => {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+            alert('En fazla 5 MB boyutunda bir JPEG, PNG veya WebP fotoğraf seçin.');
             return null;
-        } catch (e) {
-            console.error(e);
-            alert('Fotoğraf yüklenirken bir hata oluştu.');
+        }
+        if (!confirm('Bu fotoğrafın menüde ticari kullanım hakkı işletmeye ait mi? Fotoğrafta tanınabilir kişi veya kişisel bilgi bulunmamalıdır.')) return null;
+        setUploadingImage(uploadKey);
+        const url = URL.createObjectURL(file);
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            for (const width of [480, 320, 200]) {
+                const scale = Math.min(1, width / Math.max(image.width, image.height));
+                canvas.width = Math.max(1, Math.round(image.width * scale));
+                canvas.height = Math.max(1, Math.round(image.height * scale));
+                const ctx = canvas.getContext('2d');
+                if (!ctx) break;
+                ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+                const photo = canvas.toDataURL('image/webp', 0.68);
+                if (photo.startsWith('data:image/webp;base64,') && photo.length <= 22000) return photo;
+            }
+            throw new Error();
+        } catch {
+            alert('Fotoğraf menü için hazırlanamadı. Daha küçük bir fotoğraf seçin.');
             return null;
         } finally {
+            URL.revokeObjectURL(url);
             setUploadingImage(null);
         }
     };
 
     const handleImageUpload = async (categoryKey: string, itemIndex: number, file: File) => {
-        const url = await uploadImageToImgbb(`${categoryKey}-${itemIndex}`, file);
+        const url = await prepareMenuPhoto(`${categoryKey}-${itemIndex}`, file);
         if (!url) return;
         const newData = { ...menuData };
         newData[categoryKey].items[itemIndex].image = url;
@@ -1800,65 +1689,21 @@ export default function Panel() {
         }
     };
 
-    const connectSerialPort = async () => {
-        try {
-            setSerialErrorMsg('');
-            setSerialStatus('connecting');
-            if (!('serial' in navigator)) {
-                throw new Error('Tarayıcınız Web Serial desteği sunmuyor! Lütfen Google Chrome veya Microsoft Edge kullanın.');
-            }
-            const port = await (navigator as any).serial.requestPort();
-            await port.open({ baudRate: serialBaudRate || 9600 });
-            serialPortRef.current = port;
-            setSerialStatus('connected');
-            localStorage.setItem('preferred_print_method', 'serial');
-            setPrintMethod('serial');
-
-            port.addEventListener('disconnect', () => {
-                serialPortRef.current = null;
-                setSerialStatus('disconnected');
-            });
-        } catch (e: any) {
-            console.error('Serial port error:', e);
-            if (e?.name !== 'NotFoundError') {
-                setSerialErrorMsg(e?.message || e?.toString() || 'Bağlantı hatası');
-                setSerialStatus('error');
-            } else {
-                setSerialStatus('disconnected');
-            }
-        }
-    };
-
-    const disconnectSerialPort = async () => {
-        try {
-            if (serialPortRef.current) {
-                await serialPortRef.current.close();
-                serialPortRef.current = null;
-            }
-        } catch (e) {
-            console.error(e);
-        }
-        setSerialStatus('disconnected');
-    };
-
     const printWithQZTray = async (tableId: string, items: any, orderId: string, note?: string) => {
-        const isSerial = printMethod === 'serial' || (serialPortRef.current && qzStatus !== 'connected');
         const qz = qzRef.current || (window as any).qz;
         const printer = selectedPrinter || localStorage.getItem('qz_printer') || '';
-        if (!isSerial) {
-            if (!qz) { console.error('QZ Tray yüklü değil.'); return; }
-            if (!qz.websocket.isActive()) {
-                console.warn('QZ Tray bağlı değil, yazdırma atlandı.');
-                return;
+        if (!qz) { console.error('QZ Tray yüklü değil.'); return; }
+        if (!qz.websocket.isActive()) {
+            console.warn('QZ Tray bağlı değil, yazdırma atlandı.');
+            return;
+        }
+        if (!printer) {
+            if (orderId === 'TEST' || orderId === 'MANUEL' || orderId === 'ADİSYON') {
+                alert('Lütfen Ayarlar > Yazıcı bölümünden bir yazıcı seçin veya elle girin.');
+            } else {
+                console.warn('Yazıcı seçilmediği için arka planda otomatik yazdırma atlandı.');
             }
-            if (!printer) {
-                if (orderId === 'TEST' || orderId === 'MANUEL' || orderId === 'ADİSYON') {
-                    alert('Lütfen Ayarlar > Yazıcı bölümünden bir yazıcı seçin veya elle girin.');
-                } else {
-                    console.warn('Yazıcı seçilmediği için arka planda otomatik yazdırma atlandı.');
-                }
-                return;
-            }
+            return;
         }
 
         const ESC = '\x1B';
@@ -1922,50 +1767,16 @@ export default function Panel() {
         lines.push(LF + LF);
         lines.push(CUT);
 
-        if (isSerial) {
-            if (!serialPortRef.current) {
-                if (orderId === 'TEST' || orderId === 'MANUEL' || orderId === 'ADİSYON') {
-                    alert('Lütfen önce Ayarlar > Yazıcı bölümünden "🔌 USB/COM Yazıcıya Bağlan" butonuna basarak yazıcınızı bağlayın.');
-                } else {
-                    console.warn('Web Serial bağlı olmadığı için otomatik yazdırma atlandı.');
-                }
-                return;
-            }
-            try {
-                const rawStr = lines.join('');
-                const bytes = new Uint8Array(rawStr.length);
-                for (let i = 0; i < rawStr.length; i++) {
-                    bytes[i] = rawStr.charCodeAt(i) & 0xFF;
-                }
-                const writer = serialPortRef.current.writable.getWriter();
-                await writer.write(bytes);
-                writer.releaseLock();
-                if (orderId === 'TEST') {
-                    alert('Web Serial üzerinden test fişi başarıyla yazdırıldı! ✓');
-                }
-                return;
-            } catch (e: any) {
-                console.error('Web Serial yazdırma hatası:', e);
-                const errStr = e?.message || e?.toString() || 'Yazdırma hatası';
-                setSerialErrorMsg(errStr);
-                setSerialStatus('error');
-                if (orderId === 'TEST' || orderId === 'MANUEL' || orderId === 'ADİSYON') {
-                    alert('Web Serial Yazdırma Hatası: ' + errStr);
-                }
-                return;
-            }
-        }
-
         const config = qz.configs.create(printer);
         const data = [{ type: 'raw', format: 'plain', data: lines.join('') }];
         try {
             if (qz && qz.security) {
                 qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => res.text()).then(resolve).catch(() => resolve());
+                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
                 qz.security.setSignatureAlgorithm('SHA512');
                 qz.security.setSignaturePromise((toSign: any) => (resolve: any, reject: any) => {
-                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => res.text()).then(resolve).catch(() => resolve());
+                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
                 });
             }
             await qz.print(config, data);
@@ -1983,14 +1794,9 @@ export default function Panel() {
     };
 
     const printAppOrder = async (order: any) => {
-        const isSerial = printMethod === 'serial' || (serialPortRef.current && qzStatus !== 'connected');
         const qz = qzRef.current || (window as any).qz;
         const printer = selectedPrinter || localStorage.getItem('qz_printer') || '';
-        if (isSerial && !serialPortRef.current) {
-            alert('Lütfen önce Ayarlar > Yazıcı bölümünden USB/COM yazıcıyı bağlayın.');
-            return;
-        }
-        if (!isSerial && (!qz || !qz.websocket.isActive() || !printer)) {
+        if (!qz || !qz.websocket.isActive() || !printer) {
             alert('Lütfen Ayarlar > Yazıcı bölümünden yazıcı bağlantısını kontrol edin.');
             return;
         }
@@ -2112,20 +1918,6 @@ export default function Panel() {
         }
 
         lines.push(LF + LF + CUT);
-
-        if (isSerial) {
-            try {
-                const rawStr = lines.join('');
-                const bytes = new Uint8Array(rawStr.length);
-                for (let i = 0; i < rawStr.length; i++) bytes[i] = rawStr.charCodeAt(i) & 0xFF;
-                const writer = serialPortRef.current.writable.getWriter();
-                await writer.write(bytes);
-                writer.releaseLock();
-            } catch (e: any) {
-                alert('Web Serial Yazdırma Hatası: ' + (e?.message || e?.toString() || 'Bilinmeyen hata'));
-            }
-            return;
-        }
 
         try {
             const config = qz.configs.create(printer);
@@ -2552,41 +2344,6 @@ export default function Panel() {
                             <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
                                 <i className="fa-solid fa-print"></i> Yazıcı Bağlantı Ayarları
                             </h2>
-                            <p className="text-sm text-gray-500 mb-6">Restoranınızdaki termal fiş yazıcılarına nasıl bağlanacağını seçin.</p>
-
-                            {/* Yöntem Seçimi Tabs */}
-                            <div className="flex flex-wrap gap-3 mb-6 border-b pb-4">
-                                <button
-                                    onClick={() => {
-                                        setPrintMethod('serial');
-                                        localStorage.setItem('preferred_print_method', 'serial');
-                                    }}
-                                    className={`px-4 py-2.5 rounded-lg font-bold text-sm flex items-center gap-2 transition-all ${
-                                        printMethod === 'serial'
-                                            ? 'bg-brand-red text-white shadow-md'
-                                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                    }`}
-                                >
-                                    <i className="fa-solid fa-plug-circle-bolt"></i>
-                                    Web Serial API (Sıfır Kurulum & Sertifikasız)
-                                    <span className="bg-yellow-400 text-black text-[10px] px-1.5 py-0.5 rounded font-black ml-1">ÖNERİLEN</span>
-                                </button>
-                                <button
-                                    onClick={() => {
-                                        setPrintMethod('qz');
-                                        localStorage.setItem('preferred_print_method', 'qz');
-                                    }}
-                                    className={`px-4 py-2.5 rounded-lg font-bold text-sm flex items-center gap-2 transition-all ${
-                                        printMethod === 'qz'
-                                            ? 'bg-brand-red text-white shadow-md'
-                                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                    }`}
-                                >
-                                    <i className="fa-solid fa-desktop"></i>
-                                    QZ Tray Uygulaması ile
-                                </button>
-                            </div>
-
                             {/* İşletme Adı (Ortak) */}
                             <div className="flex flex-col gap-1 mb-6 bg-gray-50 p-4 rounded-lg border">
                                 <label className="text-sm font-bold text-gray-700">İşletme Adı (Fiş en üst başlığı)</label>
@@ -2602,90 +2359,6 @@ export default function Panel() {
                                 />
                             </div>
 
-                            {/* WEB SERIAL TAB CONTENT */}
-                            {printMethod === 'serial' && (
-                                <div className="space-y-5 animate-fadeIn">
-                                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-900">
-                                        <b className="flex items-center gap-1.5 text-blue-800 mb-1">
-                                            <i className="fa-solid fa-circle-info"></i> Nasıl Çalışır?
-                                        </b>
-                                        Bilgisayarınıza hiçbir aracı program (QZ Tray, JSPrintManager vb.) veya sertifika yüklemenize gerek yoktur. Google Chrome veya Edge tarayıcınız doğrudan USB / COM portuna bağlı POS yazıcınızla haberleşir.
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-between gap-4 bg-gray-50 p-4 rounded-xl border">
-                                        <div className="flex items-center gap-3">
-                                            <div className={`w-3.5 h-3.5 rounded-full flex-shrink-0 ${
-                                                serialStatus === 'connected' ? 'bg-green-500 animate-pulse' :
-                                                serialStatus === 'connecting' ? 'bg-yellow-400 animate-pulse' :
-                                                serialStatus === 'error' ? 'bg-red-500' : 'bg-gray-300'
-                                            }`}></div>
-                                            <div>
-                                                <div className="font-bold text-sm text-gray-800">
-                                                    {serialStatus === 'connected' ? 'USB / COM Yazıcı Bağlandı ✓' :
-                                                     serialStatus === 'connecting' ? 'Bağlanıyor...' :
-                                                     serialStatus === 'error' ? 'Bağlantı Hatası' : 'Yazıcı Bağlı Değil'}
-                                                </div>
-                                                <div className="text-xs text-gray-500">
-                                                    {serialStatus === 'connected' ? 'Adisyonlar doğrudan tarayıcıdan yazdırılacak.' : 'Yazıcınızı bağlamak için butona basın.'}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex items-center gap-2">
-                                            {serialStatus !== 'connected' && serialStatus !== 'connecting' ? (
-                                                <button
-                                                    onClick={connectSerialPort}
-                                                    className="bg-brand-red hover:bg-brand-dark text-white text-sm font-bold px-5 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
-                                                >
-                                                    <i className="fa-solid fa-plug"></i> USB / COM Yazıcıya Bağlan
-                                                </button>
-                                            ) : serialStatus === 'connected' ? (
-                                                <button
-                                                    onClick={disconnectSerialPort}
-                                                    className="bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-bold px-4 py-2 rounded-lg transition-colors"
-                                                >
-                                                    Bağlantıyı Kes
-                                                </button>
-                                            ) : null}
-                                        </div>
-                                    </div>
-
-                                    {serialStatus === 'error' && serialErrorMsg && (
-                                        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-800">
-                                            <b>Hata:</b> {serialErrorMsg}
-                                        </div>
-                                    )}
-
-                                    <div className="flex flex-wrap items-end justify-between gap-4 pt-2">
-                                        <div className="flex flex-col gap-1 w-full sm:w-auto min-w-0">
-                                            <label className="text-xs font-bold text-gray-600">Yazıcı Bağlantı Hızı (Baud Rate)</label>
-                                            <select
-                                                value={serialBaudRate}
-                                                onChange={(e) => setSerialBaudRate(Number(e.target.value))}
-                                                className="w-full sm:w-auto max-w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white font-medium focus:outline-none focus:border-brand-red"
-                                            >
-                                                <option value={9600}>9600 (Standart POS Yazıcılar)</option>
-                                                <option value={19200}>19200</option>
-                                                <option value={38400}>38400</option>
-                                                <option value={115200}>115200 (Yüksek Hız)</option>
-                                            </select>
-                                        </div>
-
-                                        <div className="w-full sm:w-auto">
-                                            <button
-                                                onClick={() => printWithQZTray('TEST', [{name: 'Test Ürünü (Web Serial)', price: 25, qty: 2}], 'TEST', 'Web Serial test fişi')}
-                                                disabled={serialStatus !== 'connected'}
-                                                className="w-full sm:w-auto justify-center bg-gray-800 hover:bg-gray-900 text-white text-sm font-bold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-40 flex items-center gap-2 shadow-sm"
-                                            >
-                                                <i className="fa-solid fa-receipt"></i> Test Fişi Yazdır (Web Serial)
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* QZ TRAY TAB CONTENT */}
-                            {printMethod === 'qz' && (
                                 <div className="space-y-5 animate-fadeIn">
                                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900">
                                         <b>Not:</b> QZ Tray uygulamasının bilgisayarda yüklü, çalışıyor ve sertifika izninin verilmiş olması gerekir.
@@ -2796,7 +2469,7 @@ export default function Panel() {
                                             <i className="fa-solid fa-receipt"></i> Test Fişi Yazdır (QZ Tray)
                                         </button>
                                         <a
-                                            href="/sbaspava-qz.crt"
+                                            href="/api/qz/cert"
                                             download="sbaspava-qz.crt"
                                             className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors flex items-center gap-2 shadow-sm"
                                         >
@@ -2809,7 +2482,6 @@ export default function Panel() {
                                         </div>
                                     )}
                                 </div>
-                            )}
                         </div>
                     </div>
                 )}
@@ -2867,7 +2539,7 @@ export default function Panel() {
                                                     <div className="flex gap-2 items-center mb-2 mt-1">
                                                         {item.image ? (
                                                             <div className="relative group/img flex-shrink-0">
-                                                                <img src={item.image} alt={item.name} loading="lazy" decoding="async" className="w-14 h-14 object-cover rounded-lg border border-gray-200 shadow-sm" />
+                                                                <img src={menuImage(item.image) || undefined} alt={item.name} loading="lazy" decoding="async" className="w-14 h-14 object-cover rounded-lg border border-gray-200 shadow-sm" />
                                                                 <button 
                                                                     onClick={() => handleRemoveImage(categoryKey, index)}
                                                                     className="absolute -top-2 -right-2 bg-red-500 text-white w-5 h-5 rounded-full opacity-90 sm:opacity-0 sm:group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-[10px] shadow-sm hover:bg-red-600"
@@ -3806,7 +3478,7 @@ export default function Panel() {
                                                                     {camp.image && (
                                                                         <img
                                                                             key={camp.image}
-                                                                            src={camp.image}
+                                                                            src={menuImage(camp.image) || undefined}
                                                                             alt={camp.title || 'Kampanya görseli'}
                                                                             loading="lazy"
                                                                             decoding="async"
@@ -3824,7 +3496,7 @@ export default function Panel() {
                                                                         <option value="/images/promo-gel-al.jpg">Gel Al</option>
                                                                         <option value="/images/kampanya-ogle.jpg">Öğle Fırsatı</option>
                                                                         <option value="/images/kampanya-aile.jpg">Aile Menü</option>
-                                                                        <option value="custom">Özel URL / Yüklenen</option>
+                                                                        <option value="custom">Yerel görsel / Fotoğraf</option>
                                                                     </select>
                                                                     <input
                                                                         type="text"
@@ -3854,7 +3526,7 @@ export default function Panel() {
                                                                                 const file = e.target.files?.[0];
                                                                                 e.target.value = '';
                                                                                 if (!file) return;
-                                                                                const url = await uploadImageToImgbb(`campaign-${camp.id || cIdx}`, file);
+                                                                                const url = await prepareMenuPhoto(`campaign-${camp.id || cIdx}`, file);
                                                                                 if (url) updateCamp({ image: url });
                                                                             }}
                                                                         />
@@ -4066,7 +3738,7 @@ export default function Panel() {
                                                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                                             {cat.image && (
                                                                 <img
-                                                                    src={cat.image}
+                                                                    src={menuImage(cat.image) || undefined}
                                                                     alt={cat.name}
                                                                     loading="lazy"
                                                                     decoding="async"
@@ -4117,7 +3789,7 @@ export default function Panel() {
                                                                                 const file = e.target.files?.[0];
                                                                                 e.target.value = '';
                                                                                 if (!file) return;
-                                                                                const url = await uploadImageToImgbb(`app-cat-${cat.id}`, file);
+                                                                                const url = await prepareMenuPhoto(`app-cat-${cat.id}`, file);
                                                                                 if (url) updateCat({ image: url });
                                                                             }}
                                                                         />
@@ -4184,7 +3856,7 @@ export default function Panel() {
                                                                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                                                                             <div className="flex items-start gap-2.5 min-w-0 flex-1">
                                                                                 <img
-                                                                                    src={prod.image || '/images/adana.jpg'}
+                                                                                    src={menuImage(prod.image) || 'https://api.sbaspava.com/images/adana.jpg'}
                                                                                     alt={prod.name}
                                                                                     loading="lazy"
                                                                                     decoding="async"
@@ -4362,7 +4034,7 @@ export default function Panel() {
                                                                                                     const file = e.target.files?.[0];
                                                                                                     e.target.value = '';
                                                                                                     if (!file) return;
-                                                                                                    const url = await uploadImageToImgbb(`app-prod-${prod.id}`, file);
+                                                                                                    const url = await prepareMenuPhoto(`app-prod-${prod.id}`, file);
                                                                                                     if (url) updateProd(prod.id, { image: url });
                                                                                                 }}
                                                                                             />
@@ -4937,7 +4609,7 @@ export default function Panel() {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {Object.keys(adminData.tables).sort((a, b) => Number(a) - Number(b)).map((tableId) => {
                                     const table = adminData.tables[tableId];
-                                    const isActive = !!table.sessionId;
+                                    const isActive = table.active;
                                     return (
                                         <div key={tableId} className={`p-4 sm:p-5 rounded-xl border-2 transition-colors ${isActive ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200 opacity-60'}`}>
                                             <div className="flex justify-between items-center mb-4">
@@ -4976,6 +4648,7 @@ export default function Panel() {
                                                 )}
                                             </div>
                                             
+                                            {table.entryCode && <a className="text-sm underline" target="_blank" rel="noreferrer" href={`/qr?masa=${encodeURIComponent(tableId)}#k=${table.entryCode}`}>Bu masanın QR bağlantısını aç</a>}
                                             {!isActive && (
                                                 <div className="mt-4 flex gap-2">
                                                     <button 
@@ -5003,9 +4676,7 @@ export default function Panel() {
                                             {isActive && (
                                                 <>
                                                     <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
-                                                        <div className="text-[12px] font-mono text-gray-400 rounded min-w-0 truncate">
-                                                            {table.sessionId}
-                                                        </div>
+
                                                         <div className="font-black text-sm sm:text-base text-brand-red bg-red-50 px-2 py-1 rounded shrink-0">
                                                             Toplam: ₺{table.orders.reduce((t: number, o: any) => o.status === 'iptal' ? t : t + o.items.reduce((s: number, i: any) => s + (i.price || 0) * i.qty, 0), 0).toFixed(2)}
                                                         </div>
@@ -5108,7 +4779,7 @@ export default function Panel() {
                                                                         title={sc.name}
                                                                     >
                                                                         {sc.image ? (
-                                                                            <img src={sc.image} alt={sc.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                                                                            <img src={menuImage(sc.image) || undefined} alt={sc.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                                                         ) : (
                                                                             <span className="text-[10px] font-bold text-gray-700 leading-tight text-center px-1 line-clamp-3">{sc.name}</span>
                                                                         )}
@@ -5555,7 +5226,6 @@ export default function Panel() {
                                                                     <i key={s} className={`fa-solid fa-star text-sm ${f.rating >= s ? 'text-yellow-400' : 'text-gray-200'}`}></i>
                                                                 ))}
                                                             </div>
-                                                            {f.tableId && <span className="text-xs font-bold bg-gray-200 px-2 py-0.5 rounded-full text-gray-600">Masa {f.tableId}</span>}
                                                             <span className="text-xs text-gray-400 ml-auto">{new Date(f.timestamp).toLocaleString('tr-TR')}</span>
                                                         </div>
                                                         {f.comment

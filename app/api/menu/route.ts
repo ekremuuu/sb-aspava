@@ -1,17 +1,17 @@
 export const runtime = 'edge';
-export const revalidate = 60;
+import { publicMenu } from '@/lib/menuView';
 import { NextResponse } from 'next/server';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
 import { redis, REDIS_READONLY } from '@/lib/redis';
 
-export async function GET() {
+export async function GET(request: Request) {
     try {
-        let menuData = await redis.get('aspava:menu');
-        if (!menuData) menuData = {}; // Varsayılan boş veya seed data kullanabiliriz
-        // Menü nadiren değişir: CDN/tarayıcı cache'i ile Redis okumalarını azalt.
-        return NextResponse.json(menuData, {
+        const panel = new URL(request.url).searchParams.get('view') === 'panel';
+        if (panel && !await isPanelAuthenticated()) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const menuData = await redis.get<Record<string, any>>('aspava:menu');
+        return NextResponse.json(panel ? menuData || {} : publicMenu(menuData), {
             headers: {
-                'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+                'Cache-Control': panel || new URL(request.url).searchParams.has('refresh') ? 'private, no-store' : 'public, s-maxage=60, stale-while-revalidate=300',
             },
         });
     } catch (error) {

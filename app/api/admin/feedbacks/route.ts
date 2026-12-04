@@ -1,16 +1,13 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
-import { redis } from '@/lib/redis';
-import { getFeedbacksRev } from '@/lib/revision';
+import { retainedFeedback } from '@/lib/feedbackStore';
 
 export async function GET() {
     if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
-        const rawFeedbacks: any = await redis.get('aspava:feedbacks');
-        const feedbacks = Array.isArray(rawFeedbacks) ? rawFeedbacks : [];
-        const rev = await getFeedbacksRev();
+        const { feedbacks, rev } = await retainedFeedback();
         return NextResponse.json({ feedbacks, rev }, {
             headers: { 'Cache-Control': 'no-store' },
         });

@@ -1,8 +1,8 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { checkLoginRate, clientIp } from '@/lib/panelAuth';
-import { redis, REDIS_READONLY } from '@/lib/redis';
-import { bumpFeedbackRevisions } from '@/lib/revision';
+import { REDIS_READONLY } from '@/lib/redis';
+import { retainedFeedback } from '@/lib/feedbackStore';
 
 export async function POST(request: Request) {
     if (REDIS_READONLY) {
@@ -27,25 +27,11 @@ export async function POST(request: Request) {
         const comment = typeof body?.comment === 'string'
             ? body.comment.replace(/\s+/g, ' ').trim().slice(0, 300)
             : '';
-        const tableId = typeof body?.tableId === 'string' || typeof body?.tableId === 'number'
-            ? String(body.tableId).replace(/\s+/g, ' ').trim().slice(0, 20) || 'Bilinmiyor'
-            : 'Bilinmiyor';
-
-        const rawLog: any = await redis.get('aspava:feedbacks');
-        const feedbacks: any[] = Array.isArray(rawLog) ? rawLog : [];
-        
-        feedbacks.unshift({
+        await retainedFeedback({
             rating,
             comment,
-            tableId,
             timestamp: new Date().toISOString()
         });
-
-        // Keep last 100 feedbacks
-        if (feedbacks.length > 100) feedbacks.length = 100;
-        
-        await redis.set('aspava:feedbacks', feedbacks);
-        await bumpFeedbackRevisions();
 
         return NextResponse.json({ success: true });
     } catch (error) {

@@ -1,9 +1,10 @@
 export async function triggerPusherEdge(channel: string, event: string, data: any) {
-  const appId = process.env.PUSHER_APP_ID || "2171468";
-  const key = process.env.NEXT_PUBLIC_PUSHER_KEY || "3e97c3f16351fdefca9e";
-  const secret = process.env.PUSHER_SECRET || "6a4c9dbea9006d6f755b";
-  const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER || "eu";
+  const appId = process.env.PUSHER_APP_ID;
+  const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
+  const secret = process.env.PUSHER_SECRET;
+  const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
 
+  if (!appId || !key || !secret || !cluster) return;
   try {
     const body = JSON.stringify({
       name: event,
@@ -12,7 +13,7 @@ export async function triggerPusherEdge(channel: string, event: string, data: an
     });
 
     const url = `https://api-${cluster}.pusher.com/apps/${appId}/events`;
-    
+
     // Create MD5 of body
     const bodyBuffer = new TextEncoder().encode(body);
     const hashBuffer = await crypto.subtle.digest('MD5', bodyBuffer);
@@ -54,12 +55,12 @@ export async function triggerPusherEdge(channel: string, event: string, data: an
       },
       body
     });
-    
+
     if (!res.ok) {
-        console.error('Pusher REST API failed:', await res.text());
+        console.warn('Pusher yenileme bildirimi gönderilemedi.');
     }
     return res;
   } catch (error) {
-    console.error('Pusher Edge trigger error:', error);
+    console.warn('Pusher bağlantısı kurulamadı.');
   }
 }

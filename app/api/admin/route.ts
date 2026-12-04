@@ -1,9 +1,11 @@
+import { tableCodes } from '@/lib/tableEntry';
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
-import { redis, cleanInactiveTablesDetail, REDIS_READONLY } from '@/lib/redis';
-import { triggerPusherEdge } from '@/lib/pusherEdge';
-import { getAdminRev, bumpAdminRevision, bumpTableRevisions } from '@/lib/revision';
+import { redis, REDIS_READONLY } from '@/lib/redis';
+import { sendRefreshSignal } from '@/lib/pusher';
+import { ADMIN_REV_KEY } from '@/lib/revision';
+import { getActiveTableRevision, readActiveTables, saveTables } from '@/lib/tableStore';
 
 export async function GET(request: Request) {
     if (!(await isPanelAuthenticated())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -11,17 +13,17 @@ export async function GET(request: Request) {
     try {
         const url = new URL(request.url);
         const clientRevRaw = url.searchParams.get('rev');
-        let rev = await getAdminRev();
+        const rev = await getActiveTableRevision(ADMIN_REV_KEY);
 
         // İstemci aynı rev'e sahipse büyük payload'ı hiç gönderme.
-        if (clientRevRaw !== null && Number(clientRevRaw) === rev) {
+        if (!REDIS_READONLY && clientRevRaw !== null && Number(clientRevRaw) === rev) {
             return new Response(null, {
                 status: 204,
                 headers: { 'x-admin-rev': String(rev), 'Cache-Control': 'no-store' },
             });
         }
 
-        let db: any = await redis.get('aspava:tables');
+        let { db } = await readActiveTables();
         if (!db) db = { tables: {}, pendingOrders: [], settings: { autoApprove: false } };
         if (!db.pendingOrders) db.pendingOrders = [];
         if (!db.settings) db.settings = { autoApprove: false };
@@ -30,15 +32,14 @@ export async function GET(request: Request) {
             if (!db.tables[i.toString()]) db.tables[i.toString()] = { sessionId: null, orders: [], lastActivity: null };
         }
 
-        // Okuma isteğinde temizliği sadece bellekte uygula, Redis'e YAZMA.
-        // (Yazmak, eşzamanlı "masaya ekle" işlemini ezebilir.)
-        cleanInactiveTablesDetail(db);
-
+        const codes = await tableCodes(Object.keys(db.tables));
         // NOT: orderLog ve feedbacks artık burada dönmez.
         // - feedbacks  -> /api/admin/feedbacks
         // - popülerler -> /api/admin/stats
         return NextResponse.json({
-            tables: db.tables,
+            tables: Object.fromEntries(Object.entries<any>(db.tables).map(([id, table]) => [id, {
+                orders: table.orders, active: Boolean(table.sessionId), entryCode: codes[id],
+            }])),
             pendingOrders: db.pendingOrders,
             settings: db.settings,
             orderCounter: db.orderCounter,
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
 
     try {
         const { action, tableId, orderId, status, fromTableId, toTableId, items, settings } = await request.json();
-        let db: any = await redis.get('aspava:tables');
+        const { db, revision } = await readActiveTables();
         if (!db) return NextResponse.json({ error: 'DB error' }, { status: 500 });
         if (!db.pendingOrders) db.pendingOrders = [];
         if (!db.settings) db.settings = { autoApprove: false };
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
 
         if (action === 'open_table' && tableId) {
             if (db.tables[tableId] && !db.tables[tableId].sessionId) {
-                db.tables[tableId].sessionId = 'panel_' + Math.random().toString(36).substring(2, 9);
+                db.tables[tableId].sessionId = `panel_${crypto.randomUUID()}`;
                 db.tables[tableId].lastActivity = Date.now();
             }
         } else if (action === 'close_table' && tableId) {
@@ -89,12 +90,12 @@ export async function POST(request: Request) {
                 db.tables[toTableId].sessionId = db.tables[fromTableId].sessionId;
                 db.tables[toTableId].orders = [...db.tables[fromTableId].orders];
                 db.tables[toTableId].lastActivity = Date.now();
-                
+
                 // Clear old table
                 db.tables[fromTableId].sessionId = null;
                 db.tables[fromTableId].orders = [];
                 db.tables[fromTableId].lastActivity = null;
-                
+
                 // Update pending orders tableId
                 db.pendingOrders = db.pendingOrders.map((o: any) => {
                     if (o.tableId === fromTableId) {
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
         } else if (action === 'approve_order' && orderId) {
             const po = db.pendingOrders.find((o: any) => o.id === orderId);
             if (po) po.status = 'onaylandi';
-            
+
             // Also update in table orders
             for (const tId in db.tables) {
                 const to = db.tables[tId].orders.find((o: any) => o.id === orderId);
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
         } else if (action === 'cancel_order' && orderId) {
             const po = db.pendingOrders.find((o: any) => o.id === orderId);
             if (po) po.status = 'iptal';
-            
+
             for (const tId in db.tables) {
                 const to = db.tables[tId].orders.find((o: any) => o.id === orderId);
                 if (to) to.status = 'iptal';
@@ -146,7 +147,7 @@ export async function POST(request: Request) {
                 const now = Date.now();
                 const tableOrders = db.tables[tableId].orders;
                 const lastOrder = tableOrders.length > 0 ? tableOrders[tableOrders.length - 1] : null;
-                
+
                 // Son 5 dakika içindeyse ve iptal edilmemişse birleştir
                 if (lastOrder && lastOrder.status !== 'iptal' && (now - new Date(lastOrder.timestamp).getTime() < 5 * 60 * 1000)) {
                     items.forEach((newItem: any) => {
@@ -157,7 +158,7 @@ export async function POST(request: Request) {
                             lastOrder.items.push(newItem);
                         }
                     });
-                    
+
                     db.tables[tableId].lastActivity = now;
                 } else {
                     // Yeni sipariş oluştur
@@ -176,12 +177,6 @@ export async function POST(request: Request) {
                     db.tables[tableId].lastActivity = now;
                 }
 
-                // Popüler ürün istatistiklerini (küçük hash) güncelle
-                try {
-                    await Promise.all(items.map((item: any) =>
-                        redis.hincrby('aspava:stats:v1', item.name, Number(item.qty) || 1)
-                    ));
-                } catch {}
             }
         } else if (action === 'update_settings' && settings) {
             db.settings = { ...db.settings, ...settings };
@@ -202,28 +197,22 @@ export async function POST(request: Request) {
             }
         }
 
-        await redis.set('aspava:tables', db);
+        if (!await saveTables(db, revision)) {
+            return NextResponse.json({ error: 'Masa güncelleniyor. İşlemi tekrar deneyin.' }, { status: 409 });
+        }
 
-        // Popüler istatistikler yukarıda `aspava:stats:v1` ile artımlı güncellendiğinden
-        // büyük `aspava:orderLog` dizisini okuyup tekrar yazmıyoruz (Redis bandwidth tasarrufu).
-        // Sadece ayarlar değiştiyse masa verisi değişmedi; aksi halde QR istemcilerini de uyar.
-        if (action === 'update_settings') {
-            await bumpAdminRevision();
-        } else {
-            await bumpTableRevisions();
+        if (action === 'add_to_table' && db.tables[tableId] && Array.isArray(items)) {
+            await Promise.allSettled(items.map((item: any) =>
+                redis.hincrby('aspava:stats:v1', item.name, Number(item.qty) || 1)
+            ));
         }
 
         // Notify clients about table updates via Pusher
         if (action !== 'update_settings') {
-            await triggerPusherEdge('qr-channel', 'update-table', {
-                tableId: tableId || fromTableId || toTableId,
-                action: action
-            });
-            
+            await sendRefreshSignal('qr');
+
             // Also notify admin panel to refresh if needed
-            await triggerPusherEdge('admin-channel', 'refresh-admin', {
-                action: action
-            });
+            await sendRefreshSignal('admin');
         }
 
         return NextResponse.json({ success: true });

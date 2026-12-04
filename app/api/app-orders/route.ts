@@ -1,23 +1,9 @@
+import { adminApi as upstream } from '@/lib/adminApi';
 import { NextResponse } from 'next/server';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
-
-const APP_API_URL = process.env.APP_API_URL || 'http://127.0.0.1:4000';
-const APP_API_KEY = process.env.ADMIN_API_KEY || 'aspava-panel-key';
-
-function upstream(path: string, init: RequestInit = {}) {
-    return fetch(`${APP_API_URL}${path}`, {
-        ...init,
-        cache: 'no-store',
-        headers: {
-            'Content-Type': 'application/json',
-            'x-admin-key': APP_API_KEY,
-            ...(init.headers || {}),
-        },
-    });
-}
 
 /** Mobil uygulamadan gelen siparişler (Express API) — masa siparişlerinden ayrı listelenir. */
 export async function GET(request: Request) {
@@ -62,7 +48,7 @@ export async function GET(request: Request) {
         return NextResponse.json(
             {
                 error: 'Uygulama sunucusu kapalı görünüyor.',
-                detail: `${APP_API_URL} adresine bağlanılamadı. "npm run server" komutunu çalıştırın.`,
+
             },
             { status: 502 },
         );

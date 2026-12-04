@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { orderOptions } from '@/lib/qrCatalog';
 import Pusher from 'pusher-js';
 
 const categoryConfig: Record<string, { id: string, color: string, icon: string }> = {
@@ -12,18 +13,13 @@ const categoryConfig: Record<string, { id: string, color: string, icon: string }
     icecekler: { id: 'icecekler', color: 'bg-sky-400', icon: 'fa-bottle-water' }
 };
 
-const readCookie = (name: string) => {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop()?.split(';').shift() || null;
-    return null;
-};
-
 export default function QRMenu() {
     const [menuData, setMenuData] = useState<any>(null);
     const [tableId, setTableId] = useState<string | null>(null);
     const privacyHref = tableId ? `/kvkk?masa=${encodeURIComponent(tableId)}` : '/kvkk';
-    const [sessionId, setSessionId] = useState<string | null>(null);
+    const entryCode = useRef('');
+    const ownsTableRef = useRef(false);
+    const tableEndedRef = useRef(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [cart, setCart] = useState<{name: string, price: number, qty: number, note?: string}[]>([]);
     const [cartOpen, setCartOpen] = useState(false);
@@ -38,6 +34,7 @@ export default function QRMenu() {
     const [rating, setRating] = useState(0);
     const [comment, setComment] = useState('');
     const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+    const [feedbackError, setFeedbackError] = useState('');
 
     // Options modal state
     const [optionsModal, setOptionsModal] = useState<{item: any} | null>(null);
@@ -49,54 +46,52 @@ export default function QRMenu() {
     const revRef = useRef<number | null>(null);
     const inFlightRef = useRef(false);
     const pollDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const tableIdRef = useRef<string | null>(null);
     
     // API'den durumu kontrol eden fonksiyon
-    const checkTableSession = async (tId: string | null, sId: string | null, urlSession: string | null = null) => {
+    const checkTableSession = async (tId: string | null, urlSession: string | null = null) => {
         if (inFlightRef.current) return;
         inFlightRef.current = true;
         try {
             const res = await fetch('/api/table', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tableId: tId, sessionId: sId, urlSessionId: urlSession, rev: revRef.current ?? undefined })
+                body: JSON.stringify({ tableId: tId, entryCode: entryCode.current, urlSessionId: urlSession, rev: revRef.current ?? undefined })
             });
 
             // Değişiklik yok: büyük payload gelmedi, state'e dokunma.
             if (res.status === 204) return;
+            if (res.status === 409) {
+                scheduleSessionCheck();
+                return;
+            }
 
             const data = await res.json();
             if (typeof data.rev === 'number') revRef.current = data.rev;
 
             if (data.error) {
                 if (data.error === 'Bu oturum kapatılmış veya geçersiz.' && !errorMsg) {
+                    tableEndedRef.current = true;
+                    ownsTableRef.current = false;
+                    setMyOrders([]);
+                    setIsReadOnly(true);
                     setShowFeedback(true);
                 } else {
                     setErrorMsg(data.error);
                 }
             } else if (data.success) {
-                if (data.isOwner) {
-                    // Masayı ilk açan kişi
-                    setIsReadOnly(false);
-                    // Zorunlu masa oturum çerezini SameSite=Lax (+ HTTPS ise Secure) ile sakla
-                    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-                    document.cookie = `aspava_session=${data.joinedSessionId}; max-age=${12 * 60 * 60}; path=/; SameSite=Lax${isHttps ? '; Secure' : ''}`;
-                    setSessionId(data.joinedSessionId);
-                    
-                    // Update URL to /qr?s=joinedSessionId (Masa querysini kaldırıyoruz)
+                ownsTableRef.current = Boolean(data.isOwner);
+                setIsReadOnly(!data.isOwner);
+                if (data.isOwner && data.tableId) {
                     const currentUrl = new URL(window.location.href);
-                    if (currentUrl.searchParams.has('masa') || currentUrl.searchParams.get('s') !== data.joinedSessionId) {
-                        currentUrl.searchParams.delete('masa');
-                        currentUrl.searchParams.set('s', data.joinedSessionId);
+                    if (currentUrl.hash || currentUrl.searchParams.has('s') || currentUrl.searchParams.get('masa') !== data.tableId) {
+                        currentUrl.hash = '';
+                        currentUrl.searchParams.delete('s');
+                        currentUrl.searchParams.set('masa', data.tableId);
                         window.history.replaceState({}, '', currentUrl.toString());
                     }
-                } else {
-                    // Masaya sonradan giren kişi
-                    setIsReadOnly(true);
                 }
 
                 if (data.tableId) {
-                    tableIdRef.current = data.tableId;
                     setTableId(data.tableId);
                 }
 
@@ -115,11 +110,10 @@ export default function QRMenu() {
     const scheduleSessionCheck = () => {
         if (pollDebounceRef.current) clearTimeout(pollDebounceRef.current);
         pollDebounceRef.current = setTimeout(() => {
-            const currentT = new URLSearchParams(window.location.search).get('masa');
-            const currentS = new URLSearchParams(window.location.search).get('s') || readCookie('aspava_session');
-            if (currentT || currentS) {
-                checkTableSession(currentT, currentS, currentS);
-            }
+            if (tableEndedRef.current) return;
+            const params = new URLSearchParams(window.location.search);
+            if (ownsTableRef.current) checkTableSession(null);
+            else if (params.has('masa') || params.has('s')) checkTableSession(params.get('masa'), params.get('s'));
         }, 400);
     };
 
@@ -135,6 +129,7 @@ export default function QRMenu() {
 
         // Validate table session
         const searchParams = new URLSearchParams(window.location.search);
+        entryCode.current = new URLSearchParams(window.location.hash.slice(1)).get('k') || '';
         const t = searchParams.get('masa');
         const s = searchParams.get('s');
 
@@ -145,27 +140,13 @@ export default function QRMenu() {
 
         if (t) setTableId(t);
 
-        // Get session from cookie if it exists
-        const localSession = readCookie('aspava_session');
+        checkTableSession(t, s);
 
-        // İlk yükleme (masa varsa masa id'si ile, yoksa null göndererek sadece session id ile kontrol et)
-        checkTableSession(t || null, localSession, s);
-        
-        // Pusher üzerinden WebSocket dinleme (Polling yerine)
-        const pusher = new Pusher('3e97c3f16351fdefca9e', {
-            cluster: 'eu'
-        });
-
-        const channel = pusher.subscribe('qr-channel');
-        channel.bind('update-table', function(data: any) {
-            const currentT = new URLSearchParams(window.location.search).get('masa');
-            
-            // Sadece bu masayla ilgili bir güncelleme ise tabloyu yenile.
-            // URL'de masa query'si kaldırılmış olabileceği için state'teki tableId'yi de kullan.
-            if (data.tableId && (data.tableId === currentT || data.tableId === tableIdRef.current)) {
-                scheduleSessionCheck();
-            }
-        });
+        const pusherKey = process.env.NEXT_PUBLIC_PUSHER_KEY;
+        const pusher = pusherKey ? new Pusher(pusherKey, {
+            cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER || 'eu',
+        }) : null;
+        pusher?.subscribe('qr-channel').bind('update-table', scheduleSessionCheck);
 
             // Pusher tetiklemesi sessizce başarısız olabildiği için yedek yoklamayı
             // her durumda çalıştırıyoruz. Rev kontrollü olduğundan değişiklik yoksa
@@ -184,7 +165,7 @@ export default function QRMenu() {
             clearInterval(fallbackInterval);
             document.removeEventListener('visibilitychange', onVisibilityChange);
             if (pollDebounceRef.current) clearTimeout(pollDebounceRef.current);
-            pusher.unsubscribe('qr-channel');
+            pusher?.disconnect();
         };
     }, []);
 
@@ -211,7 +192,7 @@ export default function QRMenu() {
         setCart(prev => {
             const existing = prev.find(i => i.name === item.name);
             if (existing) {
-                return prev.map(i => i.name === item.name ? { ...i, qty: i.qty + 1 } : i);
+                return prev.map(i => i.name === item.name ? { ...i, qty: Math.min(99, i.qty + 1) } : i);
             }
             return [...prev, { name: item.name, price: Number(item.price), qty: 1, note: '' }];
         });
@@ -224,46 +205,7 @@ export default function QRMenu() {
     const handleAddToCartOrShowOptions = (item: any) => {
         if (!item.price) return;
         
-        let currentOptions = item.options ? [...item.options] : [];
-        
-        // DeepSeek'in eklediği eski sabit ayarları temizle (çakışmayı önlemek için)
-        currentOptions = currentOptions.filter(o => !['Acılı', 'Acısız', 'Tabak', 'Dürüm'].includes(o.label));
-        
-        let generatedOptions = [{ label: '', suffix: '' }];
-
-        if (item.askDurum) {
-            generatedOptions = [
-                { label: 'Tabak', suffix: '' },
-                { label: 'Dürüm', suffix: ' Dürüm' }
-            ];
-        }
-
-        if (item.askSpicy) {
-            const spicyVariants = [
-                { label: 'Acılı', suffix: ' (Acılı)' },
-                { label: 'Acısız', suffix: ' (Acısız)' }
-            ];
-            
-            if (generatedOptions.length === 1 && generatedOptions[0].label === '') {
-                generatedOptions = spicyVariants;
-            } else {
-                let combined: { label: string, suffix: string }[] = [];
-                for (let base of generatedOptions) {
-                    for (let spicy of spicyVariants) {
-                        combined.push({
-                            label: base.label + ' - ' + spicy.label,
-                            suffix: base.suffix + spicy.suffix
-                        });
-                    }
-                }
-                generatedOptions = combined;
-            }
-        }
-
-        if (generatedOptions.length > 1 || (generatedOptions.length === 1 && generatedOptions[0].label !== '')) {
-            currentOptions = [...generatedOptions, ...currentOptions];
-        }
-
+        const currentOptions = orderOptions(item);
         if (currentOptions.length > 0) {
             setOptionsModal({ item: { ...item, options: currentOptions } });
         } else {
@@ -298,16 +240,20 @@ export default function QRMenu() {
     };
 
     const placeOrder = async () => {
-        if (cart.length === 0 || !sessionId || !tableId) return;
+        if (cart.length === 0 || !ownsTableRef.current || !tableId) return;
         setOrdering(true);
         try {
             const res = await fetch('/api/order', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tableId, sessionId, items: cart, note: orderNote })
+                body: JSON.stringify({ tableId, items: cart, note: orderNote })
             });
             const data = await res.json();
-            if (data.error) {
+            if (data.code === 'MENU_CHANGED') {
+                const fresh = await fetch('/api/menu?refresh=1', { cache: 'no-store' });
+                if (fresh.ok) { setMenuData(await fresh.json()); setCart([]); setCartOpen(false); }
+                alert(data.error);
+            } else if (data.error) {
                 alert("Hata: " + data.error);
             } else {
                 setCart([]);
@@ -317,7 +263,7 @@ export default function QRMenu() {
                 setComment('');
                 setFeedbackSubmitted(false);
                 setOrderSuccessModal(true);
-                checkTableSession(tableId, sessionId);
+                checkTableSession(null);
             }
         } catch (e) {
             alert("Bağlantı hatası.");
@@ -330,15 +276,17 @@ export default function QRMenu() {
     const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
 
     const submitFeedback = async () => {
+        setFeedbackError('');
         try {
-            await fetch('/api/feedback', {
+            const response = await fetch('/api/feedback', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ rating, comment, tableId })
+                body: JSON.stringify({ rating, comment })
             });
+            if (!response.ok) throw new Error('Değerlendirme gönderilemedi.');
             setFeedbackSubmitted(true);
-        } catch (e) {
-            console.error(e);
+        } catch {
+            setFeedbackError('Değerlendirme gönderilemedi. Tekrar deneyebilirsiniz.');
         }
     };
 
@@ -356,6 +304,8 @@ export default function QRMenu() {
                         <div className="animate-fade-in">
                             <h2 className="text-2xl font-black text-gray-900 mb-2">Bizi Değerlendirin</h2>
                             <p className="text-gray-500 text-sm mb-6">Yemeklerimiz nasıldı? Puan vererek bize destek olabilirsiniz.</p>
+                            <p className="text-gray-600 text-xs mb-4">Yoruma kişisel bilgi yazmayın. <a href={privacyHref} className="underline">KVKK aydınlatma metni</a></p>
+                            {feedbackError && <p role="alert" className="text-brand-red text-sm mb-4">{feedbackError}</p>}
                             
                             <div className="flex justify-center gap-2 mb-6">
                                 {[1,2,3,4,5].map(star => (
@@ -369,7 +319,7 @@ export default function QRMenu() {
                                 ))}
                             </div>
                             
-                            <textarea
+                            <textarea maxLength={300}
                                 value={comment}
                                 onChange={e => setComment(e.target.value)}
                                 placeholder="Eklemek istediğiniz bir not var mı? (İsteğe bağlı)"
@@ -539,7 +489,7 @@ export default function QRMenu() {
                                                         
                                                         {tableId && !isReadOnly && (() => {
                                                             const showOneHalf = item.allowOneHalf === true;
-                                                            const itemOneHalf = { ...item, name: item.name + ' (1.5 Porsiyon)', price: (parseFloat(item.price) * 1.5).toString() };
+                                                            const itemOneHalf = { ...item, name: item.name + ' (1.5 Porsiyon)', price: (Math.round(Number(item.price) * 150) / 100).toString() };
                                                             
                                                             const cartItems = cart.filter(c => isVariantOf(c.name, item.name) && !c.name.includes('(1.5 Porsiyon)'));
                                                             const totalQty = cartItems.reduce((acc, c) => acc + c.qty, 0);
@@ -687,7 +637,7 @@ export default function QRMenu() {
                         </div>
 
                         <div className="px-5 pb-3">
-                            <textarea 
+                            <textarea maxLength={300}
                                 value={orderNote}
                                 onChange={(e) => setOrderNote(e.target.value)}
                                 placeholder="Sipariş notunuz (Örn: Acılı olsun, limon bol olsun...)"
@@ -769,6 +719,8 @@ export default function QRMenu() {
                             ) : (
                                 <>
                                     <p className="text-center text-sm font-bold text-gray-600 mb-4">Bu sistemi beğendiniz mi?</p>
+                                    <p className="text-center text-xs text-gray-600 mb-3">Yoruma kişisel bilgi yazmayın. <a href={privacyHref} className="underline">KVKK aydınlatma metni</a></p>
+                                    {feedbackError && <p role="alert" className="text-brand-red text-sm mb-3">{feedbackError}</p>}
                                     <div className="flex justify-center gap-3 mb-5">
                                         {[1,2,3,4,5].map(star => (
                                             <button
@@ -782,7 +734,7 @@ export default function QRMenu() {
                                     </div>
 
                                     {rating > 0 && (
-                                        <textarea
+                                        <textarea maxLength={300}
                                             value={comment}
                                             onChange={e => setComment(e.target.value)}
                                             placeholder="İsteğe bağlı bir yorum bırakabilirsiniz..."

@@ -1,26 +1,33 @@
+import { resolveCart } from '@/lib/qrCatalog';
 export const runtime = 'edge';
-import { NextResponse } from 'next/server';
-import { redis, REDIS_READONLY } from '@/lib/redis';
-import { triggerPusherEdge } from '@/lib/pusherEdge';
-import { bumpTableRevisions } from '@/lib/revision';
+import { NextRequest, NextResponse } from 'next/server';
+import { redis, REDIS_READONLY, TABLE_SESSION_COOKIE } from '@/lib/redis';
+import { sendRefreshSignal } from '@/lib/pusher';
+import { readActiveTables, saveTables } from '@/lib/tableStore';
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
     if (REDIS_READONLY) {
         return NextResponse.json({ error: true, message: 'Salt okunur mod.' }, { status: 503 });
     }
     try {
-        const { tableId, sessionId, items, note } = await request.json();
-        const db: any = await redis.get('aspava:tables');
-        
+        const { tableId, items: cart, note } = await request.json();
+        const sessionId = request.cookies.get(TABLE_SESSION_COOKIE)?.value;
+        const { db, revision } = await readActiveTables();
+
         if (!db || !db.tables) return NextResponse.json({ error: 'DB error' }, { status: 500 });
 
-        if (!Array.isArray(items) || items.length === 0) {
+        if (typeof tableId !== 'string' || !Array.isArray(cart) || cart.length === 0 || cart.length > 30 || (note != null && (typeof note !== 'string' || note.length > 300))) {
             return NextResponse.json({ error: 'Sipariş boş olamaz' }, { status: 400 });
         }
 
-        if (!db.tables[tableId] || db.tables[tableId].sessionId !== sessionId) {
+        if (!sessionId || !Object.hasOwn(db.tables, tableId) || db.tables[tableId].sessionId !== sessionId) {
             return NextResponse.json({ error: 'Yetkisiz erişim veya masa kapanmış' }, { status: 403 });
         }
+
+        if (db.tables[tableId].orders.length >= 100) return NextResponse.json({ error: 'Bu masa için şube görevlisine başvurun.' }, { status: 429 });
+        const menu = await redis.get<Record<string, any>>('aspava:menu');
+        const items = resolveCart(menu || {}, cart);
+        if (!items) return NextResponse.json({ code: 'MENU_CHANGED', error: 'Ürün, seçenek veya fiyat değişti. Güncel menüden sepetinizi yeniden oluşturun.' }, { status: 409 });
 
         if (typeof db.orderCounter !== 'number') db.orderCounter = 0;
         db.orderCounter++;
@@ -36,31 +43,27 @@ export async function POST(request: Request) {
         };
 
         if (!db.pendingOrders) db.pendingOrders = [];
-        
+
         db.tables[tableId].orders.push(newOrder);
         db.tables[tableId].lastActivity = Date.now();
         if (!isAutoApprove) {
             db.pendingOrders.push(newOrder);
         }
 
-        await redis.set('aspava:tables', db);
-        await bumpTableRevisions();
+        if (!await saveTables(db, revision)) {
+            return NextResponse.json({ error: 'Masa güncelleniyor. Siparişi tekrar gönderin.' }, { status: 409 });
+        }
 
         // Popüler ürün istatistiklerini (küçük hash) güncelle.
         // Büyük orderLog'u okumadan tek tek HINCRBY yapıyoruz (Redis bandwidth tasarrufu).
         try {
-            await Promise.all(items.map((item: any) =>
-                redis.hincrby('aspava:stats:v1', item.name, Number(item.qty) || 1)
-            ));
+            const batch = redis.pipeline();
+            for (const item of items) batch.hincrby('aspava:stats:v1', item.name, item.qty);
+            await batch.exec();
         } catch {}
 
         // Trigger real-time push to admin panel
-        await triggerPusherEdge("admin-channel", "new-order", {
-            orderId: newOrder.id,
-            tableId: newOrder.tableId,
-            items: newOrder.items,
-            note: newOrder.note
-        });
+        await sendRefreshSignal('admin');
 
         return NextResponse.json({ success: true, orderId: newOrder.id });
 

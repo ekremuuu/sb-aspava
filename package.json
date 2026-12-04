@@ -6,18 +6,21 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "prebuild": "node scripts/prepare-printer.cjs",
+    "predev": "node scripts/prepare-printer.cjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@upstash/redis": "^1.38.0",
-    "next": "^16.2.9",
+    "next": "^16.5.0",
     "pusher": "^5.3.4",
     "pusher-js": "^8.5.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "qz-tray": "^2.2.4"
   },
   "devDependencies": {
     "@types/node": "^26.0.1",

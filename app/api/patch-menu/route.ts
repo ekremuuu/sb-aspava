@@ -15,20 +15,20 @@ export async function GET() {
     try {
         const currentMenuData = await redis.get('aspava:menu');
         if (!currentMenuData) return NextResponse.json({ error: 'Menu not found in Redis' });
-        
+
         let m = typeof currentMenuData === 'string' ? JSON.parse(currentMenuData) : currentMenuData;
         const newM = newMenuData as any;
-        
+
         Object.keys(newM).forEach(cat => {
             if (!m[cat]) {
                 // Kategori Redis'te yoksa direkt ekle
                 m[cat] = newM[cat];
                 return;
             }
-            
+
             newM[cat].items.forEach((newItem: any) => {
                 const existingIdx = m[cat].items.findIndex((i: any) => i.name === newItem.name);
-                
+
                 if (existingIdx !== -1) {
                     // Mevcut ürün: desc, options, allowOneHalf güncelle, fiyatı koru
                     m[cat].items[existingIdx].desc = newItem.desc;
@@ -46,7 +46,7 @@ export async function GET() {
                 }
             });
         });
-        
+
         await redis.set('aspava:menu', m);
         return NextResponse.json({ success: true, message: 'Menü güncellendi: açıklamalar, seçenekler ve yeni ürünler senkronize edildi. Fiyatlarınız korundu!' });
     } catch(e: any) {

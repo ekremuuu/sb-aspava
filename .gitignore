@@ -4,3 +4,11 @@ data/tables.json
 .env
 .env.local
 .DS_Store
+
+.env.*
+!.env.example
+*.pem
+*.key
+certificates/
+*.tsbuildinfo
+/public/vendor/

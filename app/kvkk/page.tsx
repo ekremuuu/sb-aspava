@@ -31,17 +31,19 @@ const SECTIONS = [
   },
 ];
 
-export default function KvkkPage() {
+export default async function KvkkPage({ searchParams }: { searchParams: Promise<{ masa?: string | string[] }> }) {
+  const { masa } = await searchParams;
+  const returnToTable = typeof masa === 'string' && /^[0-9]{1,8}$/.test(masa);
   return (
     <main className="min-h-screen bg-brand-light py-8 sm:py-12 px-4">
       <div className="max-w-3xl mx-auto">
         <div className="mb-6 flex items-center justify-between gap-3">
           <a
-            href="/"
+            href={returnToTable ? `/qr?masa=${masa}` : '/'}
             className="inline-flex items-center gap-2 text-sm font-bold text-gray-700 hover:text-brand-red bg-white border border-gray-200 px-4 py-2 rounded-full shadow-sm transition-colors"
           >
             <i className="fa-solid fa-arrow-left"></i>
-            Ana Sayfa
+            {returnToTable ? 'Masaya dön' : 'Ana Sayfa'}
           </a>
           <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Sürüm: 2026-12-03</span>
         </div>

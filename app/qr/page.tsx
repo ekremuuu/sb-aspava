@@ -22,6 +22,7 @@ const readCookie = (name: string) => {
 export default function QRMenu() {
     const [menuData, setMenuData] = useState<any>(null);
     const [tableId, setTableId] = useState<string | null>(null);
+    const privacyHref = tableId ? `/kvkk?masa=${encodeURIComponent(tableId)}` : '/kvkk';
     const [sessionId, setSessionId] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [cart, setCart] = useState<{name: string, price: number, qty: number, note?: string}[]>([]);
@@ -623,7 +624,7 @@ export default function QRMenu() {
             <footer className="max-w-3xl mx-auto px-4 pt-2 pb-10 text-center text-[11px] text-gray-500">
                 <p>
                     Masa siparişi için yalnızca oturum çerezi kullanılır;{' '}
-                    <a href="/kvkk" className="font-bold text-gray-700 hover:text-brand-red underline">
+                    <a href={privacyHref} className="font-bold text-gray-700 hover:text-brand-red underline">
                         KVKK Aydınlatma Metni &amp; Gizlilik
                     </a>
                 </p>

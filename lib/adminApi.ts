@@ -6,5 +6,13 @@ export async function adminApi(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     headers.set('Content-Type', 'application/json');
     if (token && /^[a-f0-9]{64}$/.test(token)) headers.set('Authorization', 'Bearer ' + token);
-    return fetch('https://api.sbaspava.com' + path, { ...init, headers, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
+    const response = await fetch('https://api.sbaspava.com' + path, { ...init, headers, redirect: 'manual' });
+    return new Response(response.body, {
+        status: response.status,
+        headers: {
+            'Content-Type': response.headers.get('Content-Type') || 'application/json',
+            'Cache-Control': 'no-store',
+            'X-Store-Rev': response.headers.get('X-Store-Rev') || '',
+        },
+    });
 }

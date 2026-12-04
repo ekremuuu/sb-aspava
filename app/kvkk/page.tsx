@@ -5,7 +5,7 @@ export const runtime = 'edge';
 const SECTIONS = [
   {
     title: '1. Veri Sorumlusu',
-    body: '6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") uyarınca kişisel verileriniz, veri sorumlusu sıfatıyla SB Aspava (Dodurga Mah. Odabaşı Cad. No:13, Türkkonut / Çankaya, ANKARA · Tel: 0312 239 33 34 / 0553 158 73 33) tarafından aşağıda açıklanan çerçevede işlenmektedir.',
+    body: '6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") uyarınca kişisel verileriniz, veri sorumlusu sıfatıyla Bülent Alıcı (SB Aspava şahıs işletmesi) tarafından aşağıda açıklanan çerçevede işlenmektedir. Yazılı KVKK başvuru adresi Dodurga Mah. Odabaşı Cad. No:13, Türkkonut / Çankaya, Ankara. Şube telefonları 0312 239 33 34 ve 0553 158 73 33.',
   },
   {
     title: '2. İşlenen Kişisel Veri Kategorileri',

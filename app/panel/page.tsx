@@ -4,6 +4,21 @@ import { menuImage } from '@/lib/menuView';
 import { useState, useEffect, useRef } from 'react';
 import Pusher from 'pusher-js';
 
+async function downloadTableQr(tableId: string, entryCode: string) {
+    try {
+        const { toDataURL } = await import('qrcode');
+        const url = new URL('/qr', 'https://sbaspava.com');
+        url.searchParams.set('masa', tableId);
+        url.hash = new URLSearchParams({ k: entryCode }).toString();
+        const link = document.createElement('a');
+        link.href = await toDataURL(url.toString(), { width: 768, margin: 4, errorCorrectionLevel: 'M' });
+        link.download = `sb-aspava-masa-${tableId}-qr.png`;
+        link.click();
+    } catch {
+        alert('QR kodu indirilemedi. Lütfen tekrar deneyin.');
+    }
+}
+
 const normalizeText = (text: string) => {
     return text.toLocaleLowerCase('tr-TR')
         .replace(/ğ/g, 'g')
@@ -4648,7 +4663,11 @@ export default function Panel() {
                                                 )}
                                             </div>
                                             
-                                            {table.entryCode && <a className="text-sm underline" target="_blank" rel="noreferrer" href={`/qr?masa=${encodeURIComponent(tableId)}#k=${table.entryCode}`}>Bu masanın QR bağlantısını aç</a>}
+                                            {table.entryCode && (
+                                                <button type="button" className="text-sm underline" onClick={() => downloadTableQr(tableId, table.entryCode)}>
+                                                    QR kodunu indir (PNG)
+                                                </button>
+                                            )}
                                             {!isActive && (
                                                 <div className="mt-4 flex gap-2">
                                                     <button 

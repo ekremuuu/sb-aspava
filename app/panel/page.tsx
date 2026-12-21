@@ -131,6 +131,8 @@ const formatPhone = (raw: string) => {
 export default function Panel() {
     const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
     const [password, setPassword] = useState('');
+    const loginPending = useRef(false);
+    const [loggingIn, setLoggingIn] = useState(false);
     const [loginError, setLoginError] = useState('');
     const [darkMode, setDarkMode] = useState(false);
     const [volume, setVolume] = useState(1);
@@ -497,23 +499,43 @@ export default function Panel() {
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (loginPending.current || !password) return;
+        loginPending.current = true;
+        setLoggingIn(true);
         setLoginError('');
-        const res = await fetch('/api/auth', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password })
-        });
-        const data = await res.json();
-        if (data.success) {
-            if (DIRECT_APP_API) {
-                const ok = await loginDirectAppApi(password);
-                if (!ok) setAppAuthNeeded(true);
+        try {
+            const res = await fetch('/api/auth', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password }),
+                signal: AbortSignal.timeout(20000),
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || data?.success !== true) {
+                const retry = Number(res.headers.get('Retry-After'));
+                if (res.status === 429 && retry > 0) {
+                    setLoginError('Çok fazla deneme. ' + Math.ceil(retry / 60) + ' dakika sonra tekrar deneyin.');
+                } else {
+                    setLoginError(data?.error || 'Giriş servisine ulaşılamadı. Lütfen tekrar deneyin.');
+                }
+                return;
             }
+            const session = await fetch('/api/auth', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+            if (!session.ok || !(await session.json()).authenticated) {
+                setLoginError('Oturum doğrulanamadı. Çerez izinlerini ve bağlantınızı kontrol edin.');
+                return;
+            }
+            setPassword('');
             setIsAuthenticated(true);
-        } else {
-            setLoginError(data.error);
+            if (DIRECT_APP_API && !(await loginDirectAppApi(password))) setAppAuthNeeded(true);
+        } catch {
+            setLoginError('Sunucudan yanıt alınamadı. Bağlantınızı kontrol edin.');
+        } finally {
+            loginPending.current = false;
+            setLoggingIn(false);
         }
     };
+
 
     const fetchMenu = () => {
         fetch('/api/menu?view=panel', { cache: 'no-store' })
@@ -1962,9 +1984,9 @@ export default function Panel() {
                                 placeholder="Şifrenizi giriniz..."
                             />
                         </div>
-                        {loginError && <p className="text-brand-red font-bold text-sm">{loginError}</p>}
-                        <button type="submit" className="w-full bg-brand-red text-white font-bold py-3 rounded-xl hover:bg-brand-dark transition-colors">
-                            Giriş Yap
+                        {loginError && <p role="alert" className="text-brand-red font-bold text-sm">{loginError}</p>}
+                        <button type="submit" disabled={loggingIn || !password} className="w-full bg-brand-red text-white font-bold py-3 rounded-xl hover:bg-brand-dark transition-colors disabled:opacity-60">
+                            {loggingIn ? 'Giriş yapılıyor…' : 'Giriş Yap'}
                         </button>
                     </form>
                 </div>

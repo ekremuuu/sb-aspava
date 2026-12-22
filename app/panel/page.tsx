@@ -223,6 +223,27 @@ export default function Panel() {
     const [qzPrinters, setQzPrinters] = useState<string[]>([]);
     const [selectedPrinter, setSelectedPrinter] = useState<string>('');
     const [businessName, setBusinessName] = useState<string>('SB Aspava');
+    const [qzSigned, setQzSigned] = useState<boolean | null>(null);
+    const setupQZSecurity = (qz: any) => {
+        let manual = false;
+        qz.security.setCertificatePromise(async () => {
+            const res = await fetch('/api/qz/cert', { cache: 'no-store' });
+            if (!res.ok) throw new Error('Yazıcı sertifikası alınamadı.');
+            manual = res.status === 204;
+            setQzSigned(!manual);
+            return manual ? null : res.text();
+        }, { rejectOnFailure: true });
+        qz.security.setSignatureAlgorithm('SHA512');
+        qz.security.setSignaturePromise(async (request: string) => {
+            if (manual) return '';
+            const res = await fetch('/api/qz/sign', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ request }),
+            });
+            if (!res.ok) throw new Error('Yazıcı isteği imzalanamadı.');
+            return res.text();
+        });
+    };
     const qzRef = useRef<any>(null);
 
 
@@ -1269,27 +1290,6 @@ export default function Panel() {
         const savedBusiness = localStorage.getItem('qz_business');
         if (savedPrinter) setSelectedPrinter(savedPrinter);
         if (savedBusiness) setBusinessName(savedBusiness);
-        const setupQZSecurity = (qz: any) => {
-            if (!qz || !qz.security) return;
-            try {
-                qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' })
-                        .then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-                qz.security.setSignatureAlgorithm('SHA512');
-                qz.security.setSignaturePromise((toSign: any) => {
-                    return (resolve: any, reject: any) => {
-                        fetch('/api/qz/sign', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ request: toSign })
-                        })
-                            .then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                    };
-                });
-            } catch (e) {}
-        };
-
         const attemptConnect = (qz: any) => {
             if (!qz || !qz.websocket) return;
             qzRef.current = qz;
@@ -1302,8 +1302,8 @@ export default function Panel() {
                 setupQZSecurity(qz);
                 qz.websocket.connect({ retries: 1, delay: 0.5 }).then(() => {
                     setQzStatus('connected');
-                }).catch(() => {});
-            } catch (err) {}
+                }).catch(() => setQzStatus('disconnected'));
+            } catch { setQzStatus('disconnected'); }
         };
 
         if (!(window as any).qz) {
@@ -1323,7 +1323,6 @@ export default function Panel() {
             if (qz && qz.websocket && qz.websocket.isActive()) {
                 setQzStatus(prev => {
                     if (prev !== 'connected') {
-                        setupQZSecurity(qz);
                         qz.printers.find().then((res: any) => {
                             const list: string[] = Array.isArray(res) ? res : (res ? [res] : []);
                             setQzPrinters(list);
@@ -1344,15 +1343,6 @@ export default function Panel() {
     const fetchPrinters = async (qz: any) => {
         try {
             setQzErrorMsg('');
-            if (qz && qz.security) {
-                qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-                qz.security.setSignatureAlgorithm('SHA512');
-                qz.security.setSignaturePromise((toSign: any) => (resolve: any, reject: any) => {
-                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-            }
             const result = await qz.printers.find();
             // QZ Tray bazen string, bazen array döner
             const list: string[] = Array.isArray(result) ? result : (result ? [result] : []);
@@ -1400,15 +1390,7 @@ export default function Panel() {
         setQzStatus('connecting');
         setQzErrorMsg('');
         try {
-            if (qz && qz.security) {
-                qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-                qz.security.setSignatureAlgorithm('SHA512');
-                qz.security.setSignaturePromise((toSign: any) => (resolve: any, reject: any) => {
-                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-            }
+            setupQZSecurity(qz);
             await qz.websocket.connect({ retries: 1, delay: 0.5 });
             setQzStatus('connected');
             await fetchPrinters(qz);
@@ -1811,15 +1793,6 @@ export default function Panel() {
         const config = qz.configs.create(printer);
         const data = [{ type: 'raw', format: 'plain', data: lines.join('') }];
         try {
-            if (qz && qz.security) {
-                qz.security.setCertificatePromise((resolve: any, reject: any) => {
-                    fetch('/api/qz/cert', { cache: 'no-store' }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-                qz.security.setSignatureAlgorithm('SHA512');
-                qz.security.setSignaturePromise((toSign: any) => (resolve: any, reject: any) => {
-                    fetch('/api/qz/sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: toSign }) }).then(res => { if (!res.ok) throw new Error('Yazıcı kimliği doğrulanamadı.'); return res.text(); }).then(resolve).catch(reject);
-                });
-            }
             await qz.print(config, data);
         } catch (e: any) {
             const errStr = e?.message || e?.toString() || 'Bilinmeyen yazdırma hatası';
@@ -2509,13 +2482,9 @@ export default function Panel() {
                                         >
                                             <i className="fa-solid fa-receipt"></i> Test Fişi Yazdır (QZ Tray)
                                         </button>
-                                        <a
-                                            href="/api/qz/cert"
-                                            download="sbaspava-qz.crt"
-                                            className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors flex items-center gap-2 shadow-sm"
-                                        >
-                                            <i className="fa-solid fa-shield-halved"></i> Sertifikayı İndir (.crt)
-                                        </a>
+                                        {qzSigned === false && (
+                                            <p className="text-xs text-amber-800">Onaylı yazdırma açık. Yalnızca kendi başlattığınız işlemler için QZ Tray penceresinde Allow seçin. Her fişte onay gerekebilir.</p>
+                                        )}
                                     </div>
                                     {qzStatus !== 'connected' && (
                                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">

@@ -108,7 +108,10 @@ export async function POST(request: Request) {
             }
         } else if (action === 'approve_order' && orderId) {
             const po = db.pendingOrders.find((o: any) => o.id === orderId);
-            if (po) po.status = 'onaylandi';
+            if (!po || po.status !== 'bekliyor') {
+                return NextResponse.json({ error: 'Sipariş artık beklemede değil.' }, { status: 409 });
+            }
+            po.status = 'onaylandi';
 
             // Also update in table orders
             for (const tId in db.tables) {

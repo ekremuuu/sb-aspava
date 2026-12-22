@@ -1794,6 +1794,7 @@ export default function Panel() {
         const data = [{ type: 'raw', format: 'plain', data: lines.join('') }];
         try {
             await qz.print(config, data);
+            return true;
         } catch (e: any) {
             const errStr = e?.message || e?.toString() || 'Bilinmeyen yazdırma hatası';
             console.error('QZ Tray yazdırma hatası:', e);
@@ -4590,8 +4591,18 @@ export default function Panel() {
                                             )}
                                             <div className="flex flex-wrap gap-2">
                                                 <button 
-                                                    onClick={() => {
-                                                        handleAction('approve_order', { orderId: order.id });
+                                                    onClick={async event => {
+                                                        const button = event.currentTarget;
+                                                        button.disabled = true;
+                                                        try {
+                                                            if (!await handleAction('approve_order', { orderId: order.id })) return;
+                                                            if (localStorage.getItem('qz_printer')) {
+                                                                const printed = await printWithQZTray(order.tableId, order.items, order.id, order.note);
+                                                                if (!printed) alert('Sipariş onaylandı. Fişi kontrol edin, yazıcıya gönderim doğrulanamadı.');
+                                                            }
+                                                        } finally {
+                                                            button.disabled = false;
+                                                        }
                                                     }} 
                                                     className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg font-bold"
                                                 >

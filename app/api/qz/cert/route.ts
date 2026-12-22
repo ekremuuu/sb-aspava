@@ -1,4 +1,4 @@
-import { printerCredentials } from '@/lib/printerCredentials';
+import { printerCredentials, provisionPrinter } from '@/lib/printerCredentials';
 import { isPanelAuthenticated } from '@/lib/panelAuth';
 
 export const runtime = 'edge';
@@ -15,3 +15,11 @@ export async function GET() {
         return new Response(null, { status: 503, headers });
     }
 }
+
+export async function PUT(request: Request) {
+    if (!await isPanelAuthenticated()) return new Response(null, {status:401});
+    if (request.headers.get('content-type') !== 'application/octet-stream' || Number(request.headers.get('content-length')) > 10000) return new Response(null, {status:400});
+    const data = new Uint8Array(await request.arrayBuffer());
+    return new Response(null, { status: await provisionPrinter(data) });
+}
+

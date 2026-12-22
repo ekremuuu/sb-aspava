@@ -1,57 +1,68 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
-import { adminApi, COOKIE_NAME } from '@/lib/adminApi';
-import { checkLoginRate, resetLoginRate, clientIp, isPanelAuthenticated } from '@/lib/panelAuth';
+import { redis } from '@/lib/redis';
+import {
+    COOKIE_NAME, SESSION_SECONDS, clientIp, currentSessionKey,
+    isPanelAuthenticated, safeEqual, sessionKey,
+} from '@/lib/panelAuth';
+
+const headers = { 'Cache-Control': 'no-store' };
+const cookieOptions = {
+    httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict' as const, path: '/',
+};
+
+// Reserve each attempt atomically across Cloudflare instances, with a fixed ten-minute window.
+const reserveAttempt = `
+    local count = redis.call('INCR', KEYS[1])
+    if count == 1 then redis.call('EXPIRE', KEYS[1], 600) end
+    if count > 8 then return redis.call('TTL', KEYS[1]) end
+    return -1
+`;
 
 export async function POST(request: Request) {
-    const ip = clientIp(request);
-    const limit = checkLoginRate(ip);
-    if (!limit.ok) return rateLimited(limit.retryAfter);
-
+    const password = process.env.PANEL_PASSWORD;
+    if (!password) return NextResponse.json({ error: 'Web paneli şifresi yapılandırılmamış.' }, { status: 503, headers });
     const body = await request.json().catch(() => null);
     if (typeof body?.password !== 'string' || !body.password || body.password.length > 256) {
-        return NextResponse.json({ error: 'Geçerli bir şifre girin.' }, { status: 400 });
+        return NextResponse.json({ error: 'Geçerli bir şifre girin.' }, { status: 400, headers });
     }
-
     try {
-        const upstream = await adminApi('/api/admin/login', {
-            method: 'POST',
-            body: JSON.stringify({ password: body.password }),
-        });
-        const data = await upstream.json().catch(() => null);
-        if (upstream.status === 429) return rateLimited(Number(data?.retryAfter));
-        if (upstream.status === 401) {
-            return NextResponse.json({ error: 'Şifre hatalı.' }, { status: 401 });
+        const rateKey = 'aspava:web:login:' + clientIp(request);
+        const wait = Number(await redis.eval(reserveAttempt, [rateKey], []));
+        if (wait >= 0) {
+            return NextResponse.json({ error: 'Çok fazla deneme.' }, {
+                status: 429, headers: { ...headers, 'Retry-After': String(Math.max(1, wait)) },
+            });
         }
-        const expires = new Date(data?.expiresAt);
-        if (!upstream.ok || typeof data?.token !== 'string' || !/^[a-f0-9]{64}$/.test(data.token)
-            || !(expires.getTime() > Date.now())) {
-            return NextResponse.json({ error: 'Giriş servisi geçerli bir oturum oluşturamadı.' }, { status: 502 });
+        if (!await safeEqual(body.password, password)) {
+            return NextResponse.json({ error: 'Şifre hatalı.' }, { status: 401, headers });
         }
-        const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
-        response.cookies.set(COOKIE_NAME, data.token, {
-            httpOnly: true, secure: true, sameSite: 'strict', path: '/', expires,
-        });
-        resetLoginRate(ip);
+        const token = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '');
+        const previous = await currentSessionKey();
+        const transaction = redis.multi();
+        transaction.set(await sessionKey(token), 1, { ex: SESSION_SECONDS });
+        transaction.del(rateKey);
+        if (previous) transaction.del(previous);
+        await transaction.exec();
+        const response = NextResponse.json({ success: true }, { headers });
+        response.cookies.set(COOKIE_NAME, token, { ...cookieOptions, maxAge: SESSION_SECONDS });
         return response;
     } catch {
-        return NextResponse.json({ error: 'Giriş servisine ulaşılamadı.' }, { status: 502 });
+        return NextResponse.json({ error: 'Panel oturum deposuna ulaşılamadı.' }, { status: 503, headers });
     }
 }
 
-function rateLimited(seconds: number) {
-    const headers = new Headers();
-    if (Number.isFinite(seconds) && seconds > 0) headers.set('Retry-After', String(Math.ceil(seconds)));
-    return NextResponse.json({ error: 'Çok fazla deneme. Lütfen daha sonra tekrar deneyin.' }, { status: 429, headers });
-}
-
-
 export async function GET() {
-    return NextResponse.json({authenticated:await isPanelAuthenticated()}, {headers:{'Cache-Control':'no-store'}});
+    return NextResponse.json({
+        authenticated: await isPanelAuthenticated(),
+        configured: Boolean(process.env.PANEL_PASSWORD),
+    }, { headers });
 }
+
 export async function DELETE() {
-    await adminApi('/api/admin/logout', {method:'POST'});
-    const response = NextResponse.json({success:true});
-    response.cookies.delete(COOKIE_NAME);
+    const key = await currentSessionKey();
+    if (key) await redis.del(key);
+    const response = NextResponse.json({ success: true }, { headers });
+    response.cookies.set(COOKIE_NAME, '', { ...cookieOptions, maxAge: 0 });
     return response;
 }

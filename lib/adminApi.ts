@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 export const COOKIE_NAME = 'aspava_admin_session';
 
 export async function adminApi(path: string, init: RequestInit = {}) {
+    if (process.env.NEXT_PUBLIC_MOBILE_ENABLED !== '1') return new Response(null, {status: 503});
     const token = (await cookies()).get(COOKIE_NAME)?.value;
     const headers = new Headers(init.headers);
     headers.set('Content-Type', 'application/json');

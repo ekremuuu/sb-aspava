@@ -30,7 +30,8 @@ const normalizeText = (text: string) => {
 };
 
 /* ---- Mobil uygulama siparişleri yardımcıları ---- */
-const DIRECT_APP_API = (process.env.NEXT_PUBLIC_APP_API_URL || '').trim().replace(/\/+$/, '');
+const MOBILE_ENABLED = process.env.NEXT_PUBLIC_MOBILE_ENABLED === '1';
+const DIRECT_APP_API = ((MOBILE_ENABLED && process.env.NEXT_PUBLIC_APP_API_URL) || '').trim().replace(/\/+$/, '');
 const APP_API_TOKEN_KEY = 'sb_app_api_token_v1';
 
 function DirectAppAuthCard({
@@ -527,7 +528,7 @@ export default function Panel() {
             }
             setPassword('');
             setIsAuthenticated(true);
-            if (DIRECT_APP_API && !(await loginDirectAppApi(password))) setAppAuthNeeded(true);
+
         } catch {
             setLoginError('Sunucudan yanıt alınamadı. Bağlantınızı kontrol edin.');
         } finally {
@@ -628,6 +629,7 @@ export default function Panel() {
     };
 
     const fetchAppOrders = async () => {
+        if (!MOBILE_ENABLED) return;
         // İlk yüklemeden sonra koşullu istek: değişiklik yoksa 204 döner ve
         // panel state'i yeniden çizilmez.
         if (DIRECT_APP_API && !getAppToken()) {
@@ -799,6 +801,7 @@ export default function Panel() {
     };
 
     const fetchAppAdmin = async () => {
+        if (!MOBILE_ENABLED) return;
         if (DIRECT_APP_API && !getAppToken()) {
             setAppAuthNeeded(true);
             return;
@@ -1213,6 +1216,7 @@ export default function Panel() {
 
     useEffect(() => {
         if (!isAuthenticated) return;
+        if (!MOBILE_ENABLED) return;
         fetchAppOrders();
         // Arka plan sekmesinde tarayıcı normal setInterval'ı yavaşlattığı için Web Worker zamanlayıcı + focus/visibility yenilemesi kullan.
         const intervalMs = activeTab === 'app' ? 10000 : 15000;
@@ -1255,7 +1259,7 @@ export default function Panel() {
 
     useEffect(() => {
         if (activeTab === 'feedbacks') fetchFeedbacks();
-        if ((activeTab === 'app' || activeTab === 'settings') && isAuthenticated) fetchAppAdmin();
+        if (MOBILE_ENABLED && (activeTab === 'app' || activeTab === 'settings') && isAuthenticated) fetchAppAdmin();
     }, [activeTab, isAuthenticated]);
 
     // QZ Tray: Load script and auto-connect
@@ -2099,7 +2103,7 @@ export default function Panel() {
                             >
                                 Masalar & Siparişler
                             </button>
-                            <button
+                            {MOBILE_ENABLED && (<button
                                 onClick={() => { setActiveTab('app'); setNewAppOrderCount(0); }}
                                 className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 flex items-center gap-1.5 sm:gap-2 ${activeTab === 'app' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
@@ -2113,7 +2117,7 @@ export default function Panel() {
                                         </span>
                                     ) : null;
                                 })()}
-                            </button>
+                            </button>)}
                             <button 
                                 onClick={() => setActiveTab('menu')}
                                 className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 ${activeTab === 'menu' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}

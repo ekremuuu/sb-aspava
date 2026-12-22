@@ -4,11 +4,6 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 import { redis } from '@/lib/redis';
 
 export const runtime = 'edge';
-const phoneOrdersPaused = true;
-const phoneOrderLink = (href: string) => phoneOrdersPaused
-  ? 'role="button" tabindex="0" style="cursor:pointer" onclick="document.getElementById(\'phonePause\').hidden=false" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click()}"'
-  : 'href="' + href + '"';
-
 export default async function Page() {
   const [rawMenu, rawStats] = await Promise.all([
     redis.get<Record<string, any>>('aspava:menu'), redis.hgetall<Record<string, number | string>>('aspava:stats:v1'),
@@ -153,13 +148,12 @@ export default async function Page() {
                 </a>
 
                 <div class="my-6 border-t border-gray-200 text-center relative">
-                    <span class="bg-white px-3 text-xs font-black text-gray-400 uppercase tracking-widest -top-2">Telefonla sipariş</span>
+                    <span class="bg-white px-3 text-xs font-black text-gray-400 uppercase tracking-widest -top-2">veya telefonla sipariş verin</span>
                 </div>
-                <p id="phonePause" hidden role="status" class="text-center font-bold text-brand-red">Telefon ve WhatsApp siparişlerine ara verildi.</p>
 
                 <div class="flex flex-col gap-3 sm:gap-4">
                     <!-- Sabit Hat -->
-                    <a ${phoneOrderLink('tel:+903122393334')} class="lokanta-card px-3 sm:px-5 py-3 sm:py-4 flex items-center justify-between group !border-brand-dark !shadow-[4px_4px_0_0_#7f1d1d] hover:!shadow-[6px_6px_0_0_#7f1d1d] !bg-brand-red text-white">
+                    <a href="tel:+903122393334" class="lokanta-card px-3 sm:px-5 py-3 sm:py-4 flex items-center justify-between group !border-brand-dark !shadow-[4px_4px_0_0_#7f1d1d] hover:!shadow-[6px_6px_0_0_#7f1d1d] !bg-brand-red text-white">
                         <div class="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
                             <div class="w-8 h-8 sm:w-10 sm:h-10 bg-white/20 rounded-full flex items-center justify-center text-base sm:text-xl shrink-0">
                                 <i class="fa-solid fa-phone"></i>
@@ -174,7 +168,7 @@ export default async function Page() {
 
                     <!-- Cep / WhatsApp -->
                     <div class="flex gap-2 sm:gap-3">
-                        <a ${phoneOrderLink('tel:+905531587333')} class="lokanta-card flex-1 px-2 sm:px-4 py-3 sm:py-4 flex items-center gap-2 sm:gap-3 group !border-brand-dark !shadow-[4px_4px_0_0_#7f1d1d] hover:!shadow-[6px_6px_0_0_#7f1d1d] !bg-brand-red text-white overflow-hidden">
+                        <a href="tel:+905531587333" class="lokanta-card flex-1 px-2 sm:px-4 py-3 sm:py-4 flex items-center gap-2 sm:gap-3 group !border-brand-dark !shadow-[4px_4px_0_0_#7f1d1d] hover:!shadow-[6px_6px_0_0_#7f1d1d] !bg-brand-red text-white overflow-hidden">
                             <div class="w-8 h-8 sm:w-10 sm:h-10 bg-white/20 rounded-full flex items-center justify-center text-base sm:text-xl shrink-0">
                                 <i class="fa-solid fa-mobile-screen"></i>
                             </div>
@@ -184,7 +178,7 @@ export default async function Page() {
                             </div>
                         </a>
                         
-                        <a ${phoneOrderLink('https://wa.me/905531587333')} target="_blank" rel="noopener noreferrer" class="lokanta-card w-14 sm:w-20 flex items-center justify-center group !border-green-700 !shadow-[4px_4px_0_0_#15803d] hover:!shadow-[6px_6px_0_0_#15803d] !bg-green-500 text-white shrink-0" title="WhatsApp Sipariş">
+                        <a href="https://wa.me/905531587333" target="_blank" rel="noopener noreferrer" class="lokanta-card w-14 sm:w-20 flex items-center justify-center group !border-green-700 !shadow-[4px_4px_0_0_#15803d] hover:!shadow-[6px_6px_0_0_#15803d] !bg-green-500 text-white shrink-0" title="WhatsApp Sipariş">
                             <i class="fa-brands fa-whatsapp text-2xl sm:text-4xl transform group-hover:scale-110 transition-transform"></i>
                         </a>
                     </div>

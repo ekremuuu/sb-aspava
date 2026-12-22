@@ -2077,8 +2077,8 @@ export default function Panel() {
                             >
                                 Masalar & Siparişler
                             </button>
-                            {MOBILE_ENABLED && (<button
-                                onClick={() => { setActiveTab('app'); setNewAppOrderCount(0); }}
+                            <button
+                                onClick={() => { if (!MOBILE_ENABLED) { alert('Mobil uygulama siparişlerine ara verildi.'); return; } setActiveTab('app'); setNewAppOrderCount(0); }}
                                 className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 flex items-center gap-1.5 sm:gap-2 ${activeTab === 'app' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
                             >
                                 <i className="fa-solid fa-mobile-screen-button"></i>
@@ -2091,7 +2091,7 @@ export default function Panel() {
                                         </span>
                                     ) : null;
                                 })()}
-                            </button>)}
+                            </button>
                             <button 
                                 onClick={() => setActiveTab('menu')}
                                 className={`whitespace-nowrap px-3.5 lg:px-5 py-2 text-[13px] lg:text-sm font-bold rounded-lg transition-all duration-200 ${activeTab === 'menu' ? 'bg-white shadow text-brand-red active-tab' : 'text-gray-500 hover:text-gray-700'}`}
